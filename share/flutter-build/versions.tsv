@@ -758,6 +758,7 @@
 3.47.7+ohos-0.0.1-pre	https://gitcode.com/CPF-Flutter/flutter_flutter.git	650641656fef1d0578f0bc1ed8f7a35087fc99f3
 3.47.8	https://github.com/flutter/flutter.git	737ba8f885dc774b53b442759999a312c9461e4e
 3.47.9	https://github.com/flutter/flutter.git	c197ca5199e9ee5661e865596c9c07294dfab51c
+3.47.9+ohos-0.0.1-canary	https://gitcode.com/CPF-Flutter/flutter_flutter.git	f765cc860b2237e7a8b3facff165f52aac6213ea
 3.48.0-0.1.pre	https://github.com/flutter/flutter.git	ceb9a865625239789d86b31be0a8d04e4c5a5084
 3.48.0-0.2.pre	https://github.com/flutter/flutter.git	e84caf74d18fc2f11ad6d1df205933a498c92932
 3.48.0-0.3.pre	https://github.com/flutter/flutter.git	87af191112a7455b061449b773b2bff92ccdbcd0
