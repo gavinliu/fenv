@@ -36,9 +36,10 @@ Open a new terminal and run `fenv --version` to verify the setup.
 
 ### Update fenv
 
-Upgrade fenv through Homebrew:
+Refresh the Homebrew tap, then upgrade fenv.
 
 ```sh
+brew update
 brew upgrade gavinliu/tap/fenv
 ```
 

@@ -36,9 +36,10 @@ eval "$(fenv init bash)"
 
 ### 更新 fenv
 
-通过 Homebrew 更新 fenv：
+先刷新 Homebrew Tap，再升级 fenv。
 
 ```sh
+brew update
 brew upgrade gavinliu/tap/fenv
 ```
 
