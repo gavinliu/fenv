@@ -179,7 +179,7 @@ HELP
     esac
     fenv_path_dirs
     cat "$fenv_dir/libexec/fenv-path"
-    printf '_fenv_path init %q %q\nunset -f _fenv_path\n' "$shell_dir" "$shell_cellar"
+    printf '_fenv_path init %q %q\nunset -f _fenv_path\n' "$shell_dir" "$shell_brew"
     cat "$fenv_dir/libexec/fenv-shell"
     if [[ $shell == bash ]]; then
       printf 'if [[ $- == *i* ]]; then source %q; fi\n' "$shell_dir/completions/bash"

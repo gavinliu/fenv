@@ -85,6 +85,9 @@ else
 fi
 # Migrate an already-running shell whose old init pinned physical paths.
 PATH="$old/libexec/shims:$old/libexec/bin:$tail"
+if [[ $scenario == no-opt ]]; then
+  PATH="$brew/opt/fenv/libexec/shims:$brew/opt/fenv/libexec/bin:$PATH"
+fi
 [[ $(FENV_VERSION=system "$brew/bin/fenv" which flutter) == "$tools/flutter" ]]
 eval "$("$brew/bin/fenv" init "$shell")"
 eval "$(fenv init "$shell")"

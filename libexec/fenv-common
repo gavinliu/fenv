@@ -67,24 +67,24 @@ resolve_version() {
 # when it actually points to this installation, not an unrelated checkout.
 fenv_path_dirs() {
   shell_dir=$fenv_dir
-  shell_cellar=
-  local keg=${fenv_dir%/libexec} cellar opt
-  cellar=${keg%/*}
-  opt=${cellar%/Cellar/fenv}/opt/fenv/libexec
-  if [[ $fenv_dir == "$keg/libexec" && $cellar == */Cellar/fenv ]]; then
-    if [[ $opt -ef $fenv_dir ]]; then
-      shell_dir=$opt
-    elif [[ ! -x $keg/bin/fenv ]]; then
-      return 0
-    fi
-    shell_cellar=$cellar
+  shell_brew=
+  local keg=${fenv_dir%/libexec} prefix opt
+  prefix=${keg%/Cellar/fenv/*}
+  [[ $fenv_dir == "$prefix/Cellar/fenv/${keg##*/}/libexec" ]] || return 0
+
+  opt=$prefix/opt/fenv/libexec
+  if [[ $opt -ef $fenv_dir ]]; then
+    shell_dir=$opt
+  elif [[ ! -x $keg/bin/fenv ]]; then
+    return 0
   fi
+  shell_brew=$prefix
 }
 
 system_path() {
   fenv_path_dirs
   source "$fenv_dir/libexec/fenv-path"
-  _fenv_path system "$shell_dir" "$shell_cellar"
+  _fenv_path system "$shell_dir" "$shell_brew"
 }
 
 sdk_prefix() {
