@@ -15,8 +15,18 @@ completion_candidates() {
   case "$subcommand" in
     install)
       case "${1-}" in
-        '') printf '%s\n' latest --list --list-all
+        '') printf '%s\n' latest --list --list-all --repair
             "$fenv_dir/bin/flutter-build" --list-all | cut -f 1 ;;
+        --repair)
+          [[ $# == 1 ]] || return 0
+          source "$fenv_dir/libexec/fenv-sdk-repair"
+          for sdk in "$FENV_ROOT"/versions/*; do
+            [[ ${sdk##*/} =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]] || continue
+            repairable_layout "$sdk" || continue
+            [[ ! -x $sdk/bin/flutter || ! -x $sdk/bin/dart ]] || continue
+            printf '%s\n' "${sdk##*/}"
+          done
+          ;;
         latest|--list|--list-all) [[ $# != 1 ]] || printf '%s\n' --source ;;
       esac
       ;;

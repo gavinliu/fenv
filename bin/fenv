@@ -4,17 +4,14 @@ set -e
 fenv_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 source "$fenv_dir/libexec/fenv-common"
 
-resolve_latest() {
-  local source_name=flutter releases selected
-  if [[ $# != 1 ]]; then
-    [[ $# == 3 && $2 == --source ]] ||
-      die "usage: fenv $command latest [--source flutter|ohos]"
-    source_name=$3
+latest_source() {
+  if [[ $# == 1 ]]; then
+    printf 'flutter\n'
+    return
   fi
-  releases=$("$fenv_dir/bin/flutter-build" --list --source "$source_name") || return
-  [[ -n $releases ]] || die "no stable versions for $source_name in the local definitions"
-  selected=${releases##*$'\n'}
-  printf '%s\n' "${selected%%$'\t'*}"
+  [[ $# == 3 && $2 == --source ]] ||
+    die "usage: fenv $command latest [--source flutter|ohos]"
+  printf '%s\n' "$3"
 }
 
 command=${1:-help}
@@ -25,6 +22,7 @@ case "$command" in
 Usage: fenv <command>
 
   install [version]     Clone and initialize a Flutter SDK
+  install --repair <version>  Reinstall a damaged SDK and keep the original as a backup
   install latest        Install the latest locally defined stable release
                         Accepts --source flutter|ohos (default: flutter)
   uninstall [--force] <version>  Remove a managed SDK
@@ -56,10 +54,17 @@ HELP
     if [[ $request == --list || $request == --list-all ]]; then
       exec "$fenv_dir/bin/flutter-build" "$@"
     fi
+    if [[ $request == --repair ]]; then
+      [[ $# == 2 && $2 != system ]] || die 'usage: fenv install --repair <version>'
+      validate_version "$2"
+      export FENV_ROOT
+      exec "$fenv_dir/bin/flutter-build" --repair "$2"
+    fi
     if [[ $request == latest ]]; then
-      request=$(resolve_latest "$@")
+      source_name=$(latest_source "$@")
+      exec "$fenv_dir/bin/flutter-build" --install-latest "$source_name" "$FENV_ROOT/versions"
     else
-      [[ $# -le 1 ]] || die 'usage: fenv install [version|latest|--list|--list-all]'
+      [[ $# -le 1 ]] || die 'usage: fenv install [version|latest|--list|--list-all|--repair <version>]'
     fi
     if [[ -z $request ]]; then
       resolve_version
@@ -74,7 +79,8 @@ HELP
     uninstall_sdk "$@"
     ;;
   latest)
-    resolve_latest latest "$@"
+    source_name=$(latest_source latest "$@")
+    exec "$fenv_dir/bin/flutter-build" --latest "$source_name"
     ;;
   --version)
     [[ $# == 0 ]] || die 'usage: fenv --version'
@@ -100,7 +106,8 @@ HELP
   local|global)
     request=${1-}
     if [[ $request == latest ]]; then
-      request=$(resolve_latest "$@")
+      source_name=$(latest_source "$@")
+      request=$("$fenv_dir/bin/flutter-build" --latest "$source_name")
     else
       [[ $# -le 1 ]] || die "usage: fenv $command [version|latest]"
     fi
@@ -121,16 +128,20 @@ HELP
     printf '%s (set by %s)\n' "$version" "$version_source"
     ;;
   versions)
-    resolve_version
+    # A broken selection must not hide the installed SDKs. Resolve in a
+    # subshell so the diagnostic and exit status survive without falling back.
+    selection_status=0
+    version=$(resolve_version && printf '%s\n' "$version") || selection_status=$?
     for sdk in "$FENV_ROOT"/versions/*; do
       [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]] || continue
       name=${sdk##*/}
-      if [[ $name == "$version" ]]; then
+      if [[ $selection_status == 0 && $name == "$version" ]]; then
         printf '* %s\n' "$name"
       else
         printf '  %s\n' "$name"
       fi
     done
+    exit "$selection_status"
     ;;
   prefix)
     [[ $# -le 1 ]] || die 'usage: fenv prefix [version]'
@@ -167,13 +178,12 @@ HELP
       bash|zsh) ;;
       *) die 'supported shells: bash, zsh' ;;
     esac
-    printf 'case ":$PATH:" in *:%q:*) ;; *) export PATH=%q:"$PATH" ;; esac\n' \
-      "$fenv_dir/bin" "$fenv_dir/bin"
-    printf 'case ":$PATH:" in *:%q:*) ;; *) export PATH=%q:"$PATH" ;; esac\n' \
-      "$fenv_dir/shims" "$fenv_dir/shims"
+    fenv_path_dirs
+    cat "$fenv_dir/libexec/fenv-path"
+    printf '_fenv_path init %q %q\nunset -f _fenv_path\n' "$shell_dir" "$shell_cellar"
     cat "$fenv_dir/libexec/fenv-shell"
     if [[ $shell == bash ]]; then
-      printf 'if [[ $- == *i* ]]; then source %q; fi\n' "$fenv_dir/completions/bash"
+      printf 'if [[ $- == *i* ]]; then source %q; fi\n' "$shell_dir/completions/bash"
     else
       cat <<'ZSH'
 if [[ -o interactive ]]; then

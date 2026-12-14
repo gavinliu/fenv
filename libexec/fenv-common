@@ -13,19 +13,21 @@ die() {
 
 validate_version() {
   [[ $1 == system || $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]] ||
-    die "invalid Flutter version: $1"
+    die "invalid Flutter version${2:+ in $2}: $1"
 }
 
 read_version() {
   local value
-  value=$(<"$1")
+  value=$(<"$1") || return 1
   value=${value%$'\r'}
-  validate_version "$value"
+  validate_version "$value" "$1"
   printf '%s\n' "$value"
 }
 
 write_version() (
   local file=$1 value=$2 temp
+  # mv treats directories (including links to directories) as containers.
+  [[ ! -d $file ]] || die "cannot write version file: $file is a directory"
   mkdir -p -- "${file%/*}"
   temp=$(mktemp "$file.XXXXXX")
   trap 'rm -f -- "$temp"' EXIT
@@ -42,7 +44,7 @@ resolve_version() {
     while :; do
       file=${dir%/}/.flutter-version
       if [[ -f $file ]]; then
-        version=$(read_version "$file")
+        version=$(read_version "$file") || return 1
         version_source=$file
         return
       fi
@@ -52,26 +54,37 @@ resolve_version() {
     done
     if [[ -f $FENV_ROOT/version ]]; then
       version_source=$FENV_ROOT/version
-      version=$(read_version "$version_source")
+      version=$(read_version "$version_source") || return 1
     else
       version=system
       version_source='default'
     fi
   fi
-  validate_version "$version"
+  validate_version "$version" "$version_source"
+}
+
+# Homebrew's wrapper executes a physical keg. Follow upgrades via opt only
+# when it actually points to this installation, not an unrelated checkout.
+fenv_path_dirs() {
+  shell_dir=$fenv_dir
+  shell_cellar=
+  local keg=${fenv_dir%/libexec} cellar opt
+  cellar=${keg%/*}
+  opt=${cellar%/Cellar/fenv}/opt/fenv/libexec
+  if [[ $fenv_dir == "$keg/libexec" && $cellar == */Cellar/fenv ]]; then
+    if [[ $opt -ef $fenv_dir ]]; then
+      shell_dir=$opt
+    elif [[ ! -x $keg/bin/fenv ]]; then
+      return 0
+    fi
+    shell_cellar=$cellar
+  fi
 }
 
 system_path() {
-  local remainder="${PATH-}:" dir canonical result= separator=
-  while [[ -n $remainder ]]; do
-    dir=${remainder%%:*}
-    remainder=${remainder#*:}
-    canonical=$(cd -- "${dir:-.}" 2>/dev/null && pwd -P) || canonical=
-    [[ $canonical != "$fenv_dir/shims" ]] || continue
-    result=$result$separator$dir
-    separator=:
-  done
-  printf '%s\n' "$result"
+  fenv_path_dirs
+  source "$fenv_dir/libexec/fenv-path"
+  _fenv_path system "$shell_dir" "$shell_cellar"
 }
 
 sdk_prefix() {

@@ -9,6 +9,32 @@ permissions:
   contents: read
 
 jobs:
+  regressions:
+    name: CLI regressions (Bash and zsh) on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install zsh if needed
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          if ! command -v zsh >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends zsh
+          fi
+
+      - name: Run smoke and regression suites against this checkout
+        shell: bash
+        run: bash tests/regressions.sh
+
   install:
     name: Install Flutter ${{ matrix.flutter }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -39,6 +65,13 @@ jobs:
           fenv install "$FLUTTER_VERSION"
           fenv global "$FLUTTER_VERSION"
           [[ "$(fenv global)" == "$FLUTTER_VERSION" ]]
+          for tool in flutter dart; do
+            shim=$(command -v "$tool")
+            executable=$(fenv which "$tool")
+            printf '%s: %s -> %s\n' "$tool" "$shim" "$executable"
+            [[ "$shim" == "$(pwd -P)/shims/$tool" ]]
+            [[ "$executable" == "$FENV_ROOT/versions/$FLUTTER_VERSION/bin/$tool" ]]
+          done
 
           flutter_version=$(flutter --version --suppress-analytics)
           printf '%s\n' "$flutter_version"

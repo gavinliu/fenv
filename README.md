@@ -14,11 +14,11 @@ Install fenv from the [Homebrew tap](https://github.com/gavinliu/homebrew-tap):
 brew install gavinliu/tap/fenv
 ```
 
-fenv stores SDKs and user settings in `~/.fenv` by default.
+fenv stores SDKs and user settings in `~/.fenv` by default. If you set `FENV_ROOT`, use an absolute path such as `"$HOME/.fenv"` so changing directories won't switch caches.
 
 ### Set up your shell
 
-Add the initialization command for your shell to your shell environment configuration.
+Add the initialization command to your shell configuration **after** other tools set `PATH`. Repeating it puts fenv's shims back in front.
 
 **zsh**
 
@@ -32,7 +32,7 @@ eval "$(fenv init zsh)"
 eval "$(fenv init bash)"
 ```
 
-Open a new terminal and run `fenv --version` to verify the setup.
+Open a new terminal. `fenv --version` checks the manager only. After pinning an SDK, check both commands as shown below.
 
 ### Update fenv
 
@@ -43,6 +43,14 @@ brew update
 brew upgrade gavinliu/tap/fenv
 ```
 
+A terminal opened before the upgrade may still use the previous Homebrew version directory. Open a fresh terminal or run the new entry point once (replace `zsh` with `bash` for Bash):
+
+```sh
+eval "$("$(brew --prefix)/bin/fenv" init zsh)"
+```
+
+When Homebrew's `opt/fenv` link points to this installation, initialization uses that stable path for future upgrades. Otherwise, repeat the step after upgrading.
+
 ## Usage
 
 ### Install an SDK and pin a project
@@ -51,9 +59,15 @@ brew upgrade gavinliu/tap/fenv
 fenv install 3.29.3
 cd /path/to/flutter-project
 fenv local 3.29.3
+command -v flutter
+command -v dart
+fenv which flutter
+fenv which dart
 flutter --version
 dart --version
 ```
+
+Both `command -v` results should be in fenv's `shims` directory. Both `fenv which` results should be under `$(fenv root)/versions/3.29.3/bin`. If the SDK differs, run `fenv version` to check for a shell override.
 
 Commit `.flutter-version` to share the exact SDK version with your team. With that file in place, running `fenv install` from the project installs the selected version.
 
@@ -94,11 +108,20 @@ Upstream and OpenHarmony SDKs can coexist. Use the full tag in `.flutter-version
 
 `fenv install` delegates to `flutter-build`. It clones the tag recorded in the local catalog, verifies the expected commit, and lets Flutter download the binaries for the host. It moves the SDK into `$(fenv root)/versions` after initialization succeeds.
 
+Before reusing an SDK, `fenv install` checks its Git checkout, recorded origin and commit against the catalog. A mismatch stops installation without resetting your work. This check runs at install time, not on every shim invocation, and does not detect uncommitted edits.
+
+### Troubleshooting
+
+- **Missing Flutter or Dart:** For an incomplete managed checkout that matches the catalog, run `fenv install --repair 3.29.3` with the exact version, not `latest`. On success, check the printed backup path for your original SDK. This is not a way to replace unrelated directories or symlinks.
+- **Invalid selection:** `fenv versions` still lists installed SDKs, but does not mark one as active. It reports the invalid setting on stderr and exits with status 1. Correct the reported environment variable or file. If the version file path is a directory, inspect it before moving it aside.
+- **Installation lock:** Wait for an active install or uninstall. For a possibly stale lock, first confirm that neither operation is running, then move only the reported lock directory aside and retry. For permission errors, check write access to the indicated directory.
+
 ## Command reference
 
 | Command | Purpose |
 | --- | --- |
 | `fenv install [version]` | Install an explicit version, `latest`, or the selected version when omitted. |
+| `fenv install --repair <version>` | Replace an incomplete managed SDK and keep the original as a backup. |
 | `fenv uninstall [--force] <version>` | Remove a managed SDK. Use `--force` to skip confirmation in scripts. |
 | `fenv local [version]` | Read or set the project version. Use `--unset` to clear it. |
 | `fenv global [version]` | Read or set the user default. Use `--unset` to clear it. |
@@ -113,7 +136,7 @@ Upstream and OpenHarmony SDKs can coexist. Use the full tag in `.flutter-version
 
 ## Development
 
-Run `bash tests/smoke.sh` for local regression tests. The [installation workflow](.github/workflows/install.yml) checks fenv and both SDK sources on macOS and Linux by installing them and checking version output.
+Run `bash tests/regressions.sh` with Bash, zsh and Git installed. It runs `tests/smoke.sh` and the focused regression suites with local Git fixtures. The [installation workflow](.github/workflows/install.yml) runs them on pull requests on Linux and macOS, separately from the Homebrew and real SDK installation checks.
 
 Version definitions live in `share/flutter-build/versions.tsv`. To regenerate them, fetch the upstream tags and run:
 
@@ -123,4 +146,4 @@ git ls-remote --tags https://gitcode.com/CPF-Flutter/flutter_flutter.git > /tmp/
 tools/update-definitions /tmp/flutter-tags.txt /tmp/flutter-ohos-tags.txt
 ```
 
-Each definition records a tag, a Git repository URL, and a commit SHA. Set `FLUTTER_BUILD_DEFINITIONS` to use a directory containing a custom `versions.tsv`.
+Each tab-separated row contains a unique tag, an HTTPS or local `file:///` repository URL and a 40-character lowercase Git commit SHA. Set `FLUTTER_BUILD_DEFINITIONS` to use a directory containing a custom `versions.tsv`. Automatic refreshes only add tags: a missing tag, changed source or commit, or ambiguous tag stops the update for review and leaves the previous catalog intact.

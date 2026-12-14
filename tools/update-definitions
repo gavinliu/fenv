@@ -14,15 +14,30 @@ trap 'rm -rf -- "$temp"' EXIT
 write_tags() {
   local flavor=$1 repo=$2 input=$3
   LC_ALL=C awk -v flavor="$flavor" -v repo="$repo" '
-    $2 ~ /^refs\/tags\// && length($1) == 40 && $1 !~ /[^0-9a-f]/ {
+    function fail(reason) {
+      printf "%s: %s: %s\n", flavor, reason, tag > "/dev/stderr"
+      failed = 1
+      exit 1
+    }
+    $2 ~ /^refs\/tags\// {
       tag = substr($2, 11)
       peeled = sub(/\^\{\}$/, "", tag)
       if (tag !~ /^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$/) next
       if (flavor == "ohos" && tag !~ /[-+]ohos(-|$)/) next
-      if (peeled || !(tag in commits)) commits[tag] = $1
+      if (NF != 2 || length($1) != 40 || $1 ~ /[^0-9a-f]/) fail("invalid tag record")
+      # An annotated tag has two distinct refs. Only its peeled ref is a commit.
+      if ($2 in refs && ("x" refs[$2]) != ("x" $1)) fail("conflicting tag refs " refs[$2] " vs " $1)
+      refs[$2] = $1
+      if (peeled) commits[tag] = $1
+      else tags[tag] = $1
     }
     END {
-      for (tag in commits) printf "%s\t%s\t%s\n", tag, repo, commits[tag]
+      if (failed) exit 1
+      for (tag in commits) if (!(tag in tags)) fail("missing tag ref")
+      for (tag in tags) {
+        commit = tag in commits ? commits[tag] : tags[tag]
+        printf "%s\t%s\t%s\n", tag, repo, commit
+      }
     }
   ' "$input" > "$temp/$flavor.tsv"
   [[ -s $temp/$flavor.tsv ]] || {
@@ -34,4 +49,37 @@ write_tags() {
 write_tags upstream https://github.com/flutter/flutter.git "$1"
 write_tags ohos https://gitcode.com/CPF-Flutter/flutter_flutter.git "$2"
 LC_ALL=C sort "$temp/upstream.tsv" "$temp/ohos.tsv" > "$temp/versions.tsv"
-mv -f -- "$temp/versions.tsv" "$definitions/versions.tsv"
+# A refresh may add tags, never silently delete, move or reassign them. Check
+# against the published snapshot before replacing it, even on a nonempty fetch.
+catalog=$definitions/versions.tsv
+previous=$catalog
+if [[ ! -e $catalog ]]; then previous=/dev/null; fi
+LC_ALL=C awk -F '\t' '
+  function detail(row, fields) {
+    if (row == "") return "(absent)"
+    split(row, fields, FS)
+    if (fields[2] != "https://github.com/flutter/flutter.git" &&
+        fields[2] != "https://gitcode.com/CPF-Flutter/flutter_flutter.git") fields[2] = "(custom source)"
+    if (length(fields[3]) != 40 || fields[3] ~ /[^0-9a-f]/) fields[3] = "(invalid commit)"
+    return fields[2] " " fields[3]
+  }
+  function reject(reason, before, after) {
+    printf "Catalog refresh refused: %s: %s\n- %s\n+ %s\n", reason, $1, detail(before), detail(after) > "/dev/stderr"
+    failed = 1
+  }
+  FILENAME == ARGV[1] {
+    if ($1 in fresh) reject("ambiguous tag", fresh[$1], $0)
+    fresh[$1] = $0
+    next
+  }
+  {
+    if ($1 in seen) reject("duplicate published tag", seen[$1], $0)
+    seen[$1] = $0
+    if (!($1 in fresh)) reject("missing published tag", $0, "")
+    else if (fresh[$1] != $0) reject("source or commit changed", $0, fresh[$1])
+  }
+  END { if (failed) exit 1 }
+' "$temp/versions.tsv" "$previous"
+
+if [[ -f $catalog ]] && cmp -s "$temp/versions.tsv" "$catalog"; then exit 0; fi
+mv -f -- "$temp/versions.tsv" "$catalog"
