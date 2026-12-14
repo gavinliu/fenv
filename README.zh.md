@@ -108,12 +108,12 @@ flutter --version
 
 `fenv install` 将安装交给 `flutter-build`。它克隆本地目录记录的 Git 标签，校验提交，再由 Flutter 下载适合主机的二进制产物。初始化成功后，SDK 才会移入 `$(fenv root)/versions`。
 
-复用已有 SDK 前，`fenv install` 会检查它是否是独立的 Git 工作区，并核对本地记录的 `origin` 和当前提交是否与版本表一致。不一致就停止安装，不会重置你的代码。此检查只在安装时执行，不会随每次调用 shim 执行，也不检查未提交的改动。
+只有 `fenv install` 会核对已有 SDK 与版本表是否一致。提交不匹配和来源无法核实会分别提示，安装不会覆盖已有的 SDK。此检查不检测未提交的改动。只要 Flutter 和 Dart 都能运行，手动解压的 SDK、符号链接或镜像仓库仍可正常选择和使用。
 
 ### 常见问题
 
-- **缺少 Flutter 或 Dart**：若 SDK 虽不完整，但仍是与版本表匹配的托管仓库，可运行 `fenv install --repair 3.29.3`。请指定具体版本，不能用 `latest`。成功后，原 SDK 会保留在命令输出的备份路径中。修复不会覆盖无关目录或符号链接。
-- **版本配置无效**：`fenv versions` 仍会列出已安装 SDK，但不标记当前版本。错误信息会指出配置来源，命令退出码为 1。请修正对应的环境变量或文件。如果版本文件的位置被目录占用，请先检查其内容，再决定是否移走。
+- **缺少 Flutter 或 Dart**：检查 `$(fenv root)/versions/<版本号>/bin` 中的两个可执行文件。如果 SDK 不完整，先检查并保留本地改动，再移走原目录，运行 `fenv install <版本号>`。
+- **版本配置无效**：`fenv versions` 会在标准错误中指出配置来源，在标准输出中列出已安装的 SDK，不标记当前版本。只要列表读取成功，退出码就是 0。`fenv version`、`fenv which` 和 `fenv exec` 仍会失败，请先修正对应的文件或环境变量。
 - **安装锁**：有进程正在安装或卸载时请等待。若提示可能有遗留锁，先确认没有安装或卸载进程，再只移走提示中的锁目录并重试。若提示权限不足，请检查对应目录的写权限。
 
 ## 命令参考
@@ -121,7 +121,6 @@ flutter --version
 | 命令 | 用途 |
 | --- | --- |
 | `fenv install [version]` | 安装指定版本、`latest`，或在省略参数时安装当前选中的版本。 |
-| `fenv install --repair <version>` | 修复不完整的托管 SDK，并保留原目录作为备份。 |
 | `fenv uninstall [--force] <version>` | 卸载由 fenv 管理的 SDK。脚本可用 `--force` 跳过确认。 |
 | `fenv local [version]` | 查看或设置项目版本。用 `--unset` 清除。 |
 | `fenv global [version]` | 查看或设置用户默认版本。用 `--unset` 清除。 |

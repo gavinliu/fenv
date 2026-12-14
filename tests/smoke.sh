@@ -23,10 +23,11 @@ make_repository() {
 #!/usr/bin/env bash
 set -e
 if [[ ${1:-} == --version ]]; then
-  [[ $CI == true && $2 == --suppress-analytics ]]
-  git rev-parse --verify HEAD >/dev/null
+  # Bash 3.2 does not reliably exit on a failed [[ ... ]] under set -e.
+  [[ $CI == true && $2 == --suppress-analytics ]] || exit 1
+  git rev-parse --verify HEAD >/dev/null || exit 1
   printf 'setup\n' >> "$SETUPS"
-  [[ ${FAIL_SETUP:-0} == 0 ]]
+  [[ ${FAIL_SETUP:-0} == 0 ]] || exit 1
   sleep 1
   printf '%s\n' initialized > bin/cache-ready
 else

@@ -2,6 +2,13 @@
 set -eu
 
 tests=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+# Exercise the stock macOS shell and awk, even on a Homebrew-equipped runner.
+if [[ $OSTYPE == darwin* ]]; then
+  export PATH="/bin:/usr/bin:/usr/sbin:/sbin:$PATH"
+  [[ $(command -v awk) == /usr/bin/awk && $(command -v bash) == /bin/bash ]] ||
+    { echo 'Expected /usr/bin/awk and /bin/bash on macOS.' >&2; exit 1; }
+fi
+printf 'Using %s and %s\n' "$(command -v bash)" "$(command -v awk)"
 for shell in bash zsh; do
   if ! command -v "$shell" >/dev/null; then
     printf 'The full regression suite requires %s.\n' "$shell" >&2

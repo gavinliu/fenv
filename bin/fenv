@@ -22,7 +22,6 @@ case "$command" in
 Usage: fenv <command>
 
   install [version]     Clone and initialize a Flutter SDK
-  install --repair <version>  Reinstall a damaged SDK and keep the original as a backup
   install latest        Install the latest locally defined stable release
                         Accepts --source flutter|ohos (default: flutter)
   uninstall [--force] <version>  Remove a managed SDK
@@ -54,17 +53,11 @@ HELP
     if [[ $request == --list || $request == --list-all ]]; then
       exec "$fenv_dir/bin/flutter-build" "$@"
     fi
-    if [[ $request == --repair ]]; then
-      [[ $# == 2 && $2 != system ]] || die 'usage: fenv install --repair <version>'
-      validate_version "$2"
-      export FENV_ROOT
-      exec "$fenv_dir/bin/flutter-build" --repair "$2"
-    fi
     if [[ $request == latest ]]; then
       source_name=$(latest_source "$@")
       exec "$fenv_dir/bin/flutter-build" --install-latest "$source_name" "$FENV_ROOT/versions"
     else
-      [[ $# -le 1 ]] || die 'usage: fenv install [version|latest|--list|--list-all|--repair <version>]'
+      [[ $# -le 1 ]] || die 'usage: fenv install [version|latest|--list|--list-all]'
     fi
     if [[ -z $request ]]; then
       resolve_version
@@ -128,20 +121,26 @@ HELP
     printf '%s (set by %s)\n' "$version" "$version_source"
     ;;
   versions)
-    # A broken selection must not hide the installed SDKs. Resolve in a
-    # subshell so the diagnostic and exit status survive without falling back.
-    selection_status=0
-    version=$(resolve_version && printf '%s\n' "$version") || selection_status=$?
-    for sdk in "$FENV_ROOT"/versions/*; do
+    # Resolution reports its own diagnostic on stderr. Do not fall back to
+    # a lower-priority selection or fail an otherwise successful inventory.
+    version=$(resolve_version && printf '%s\n' "$version") || version=
+    versions_dir=$FENV_ROOT/versions
+    if [[ -e $FENV_ROOT || -L $FENV_ROOT ]]; then
+      [[ -d $FENV_ROOT && -x $FENV_ROOT ]] || die "cannot list installed SDKs: $FENV_ROOT"
+    fi
+    if [[ -e $versions_dir || -L $versions_dir ]]; then
+      [[ -d $versions_dir && -r $versions_dir && -x $versions_dir ]] ||
+        die "cannot list installed SDKs: $versions_dir"
+    fi
+    for sdk in "$versions_dir"/*; do
       [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]] || continue
       name=${sdk##*/}
-      if [[ $selection_status == 0 && $name == "$version" ]]; then
+      if [[ $name == "$version" ]]; then
         printf '* %s\n' "$name"
       else
         printf '  %s\n' "$name"
       fi
     done
-    exit "$selection_status"
     ;;
   prefix)
     [[ $# -le 1 ]] || die 'usage: fenv prefix [version]'

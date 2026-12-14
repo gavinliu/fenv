@@ -11,7 +11,6 @@ die() {
 source "$build_dir/libexec/fenv-catalog"
 definitions=${FLUTTER_BUILD_DEFINITIONS:-$build_dir/share/flutter-build}/versions.tsv
 request=${1:-}
-repair=
 case "$request" in
   -h|--help)
     printf 'Usage: flutter-build <version> <destination>\n       flutter-build <--list|--list-all> [--source flutter|ohos]\n'
@@ -56,20 +55,12 @@ case "$request" in
     ;;
   *)
     [[ $# == 2 && -n $2 ]] || die 'usage: flutter-build <version> <destination>'
-    if [[ $request == --repair ]]; then
-      [[ ${FENV_ROOT:-} == /* ]] || die 'use fenv install --repair <version>'
-      while [[ $FENV_ROOT != / && $FENV_ROOT == */ ]]; do FENV_ROOT=${FENV_ROOT%/}; done
-      request=$2
-      sdk=$FENV_ROOT/versions/$request
-      repair=1
-    else
-      sdk=$2
-    fi
     [[ $request =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]] ||
       die "invalid Flutter version: $request"
     definition=$(catalog_records "$request")
     [[ -n $definition ]] ||
       die "Flutter $request is unavailable in the local definitions; update fenv to get newer versions"
+    sdk=$2
     ;;
 esac
 
@@ -84,10 +75,8 @@ parent=${sdk%/*}
 source "$build_dir/libexec/fenv-sdk-lock"
 owns_lock=
 stage=
-recovery_dir=
 
 trap '
-  if [[ -n $recovery_dir ]]; then restore_repair "$sdk" "$recovery_dir" || :; fi
   if [[ -n $stage ]]; then rm -rf -- "$stage" || :; fi
   release_sdk_lock
 ' EXIT
@@ -95,25 +84,15 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-if [[ -n $repair ]]; then
-  [[ ! -L $FENV_ROOT && ! -L $parent ]] || die 'refusing to repair through a redirected SDK root'
-  [[ -d $parent ]] || die "Flutter $request is not installed; run fenv install $request"
-else
-  mkdir -p -- "${parent:-/}"
-fi
+mkdir -p -- "${parent:-/}"
 acquire_sdk_lock "$sdk"
-if [[ -n $repair ]]; then
-  source "$build_dir/libexec/fenv-sdk-identity"
-  source "$build_dir/libexec/fenv-sdk-repair"
-  verify_repair_target "$sdk" "$request" "$repository" "$expected_commit"
-elif [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]]; then
+if [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]]; then
   source "$build_dir/libexec/fenv-sdk-identity"
   verify_cached_sdk "$sdk" "$request" "$repository" "$expected_commit"
   printf 'Flutter %s is already installed\n' "$request"
   exit 0
-elif [[ -e $sdk || -L $sdk ]]; then
-  die "incomplete SDK directory already exists: $sdk; inspect it first or run fenv install --repair $request for a matching Git SDK"
 fi
+[[ ! -e $sdk && ! -L $sdk ]] || die "incomplete SDK directory already exists: $sdk; inspect it before installing"
 
 stage=$(mktemp -d "$parent/.install.XXXXXX")
 printf 'Cloning Flutter %s from %s…\n' "$request" "$repository"
@@ -125,20 +104,12 @@ actual_commit=$(git -C "$stage/flutter" rev-parse HEAD)
 [[ -x $stage/flutter/bin/flutter && -x $stage/flutter/bin/dart ]] ||
   die 'checkout does not contain Flutter and Dart executables'
 
-if [[ -n $repair ]]; then
-  verify_replacement "$stage/flutter" "$request" "$repository" "$expected_commit"
-fi
 printf 'Initializing Flutter %s for this host…\n' "$request"
 (
   cd -- "$stage/flutter"
   CI=true ./bin/flutter --version --suppress-analytics
 )
-if [[ -n $repair ]]; then
-  # Both trees may have changed while the host was initializing.
-  verify_replacement "$stage/flutter" "$request" "$repository" "$expected_commit"
-  verify_repair_target "$sdk" "$request" "$repository" "$expected_commit"
-  publish_repair "$stage/flutter" "$sdk"
-else
-  mv -- "$stage/flutter" "$sdk"
-fi
+# A user-managed directory may have appeared while Flutter initialized.
+[[ ! -e $sdk && ! -L $sdk ]] || die "SDK destination appeared during installation: $sdk"
+mv -- "$stage/flutter" "$sdk"
 printf 'Installed Flutter %s in %s\n' "$request" "$sdk"

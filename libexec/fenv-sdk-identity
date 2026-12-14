@@ -1,4 +1,4 @@
-# Only checked by an explicit install, under the SDK lock. Never repair a
+# Only checked by an explicit install, under the SDK lock. Never replace a
 # checkout here: it may contain user changes, including a deliberate upgrade.
 sdk_source_label() {
   case "$1" in
@@ -9,13 +9,17 @@ sdk_source_label() {
   esac
 }
 
-verify_sdk_identity() (
+verify_cached_sdk() (
   local sdk=$1 version=$2 repository=$3 expected=$4 root top actual origin reason=
   reject_cache() {
-    die "cannot reuse Flutter $version at $sdk: $1. SDK unchanged; inspect it or move it aside and retry the install."
+    die "cannot reuse Flutter $version at $sdk: ${2:-cannot verify SDK provenance}: $1. SDK unchanged; inspect it or move it aside and retry the install."
   }
 
   [[ -d $sdk && ! -L $sdk ]] || reject_cache 'expected a real SDK directory'
+
+  [[ ! -L $sdk/bin && -f $sdk/bin/flutter && ! -L $sdk/bin/flutter &&
+     -f $sdk/bin/dart && ! -L $sdk/bin/dart ]] ||
+    reject_cache 'expected regular SDK executables'
 
   # A parent repository or a Git hook environment must not identify this SDK.
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
@@ -31,22 +35,14 @@ verify_sdk_identity() (
 
   # Compare the recorded logical URL, not a mirror expanded by url.insteadOf.
   # Require exactly one origin and never echo arbitrary URLs in diagnostics.
-  origin=$(git -C "$sdk" config --local --get-all remote.origin.url 2>/dev/null |
-    awk 'NR == 1 { url = $0 } END { if (NR != 1 || url == "") exit 1; print url }') ||
-    reject_cache 'expected exactly one local Git origin URL'
-  if [[ $origin != "$repository" ]]; then
+  if ! origin=$(git -C "$sdk" config --local --get-all remote.origin.url 2>/dev/null |
+    awk 'NR == 1 { url = $0 } END { if (NR != 1 || url == "") exit 1; print url }'); then
+    reason='expected exactly one local Git origin URL'
+  elif [[ $origin != "$repository" ]]; then
     reason="Git origin differs (expected $(sdk_source_label "$repository"), found $(sdk_source_label "$origin"); URLs hidden)"
   fi
   if [[ $actual != "$expected" ]]; then
-    reason="${reason:+$reason; }expected commit $expected, found $actual"
+    reject_cache "expected commit $expected, found $actual${reason:+; $reason}" 'Git commit mismatch'
   fi
   [[ -z $reason ]] || reject_cache "$reason"
 )
-
-verify_cached_sdk() {
-  local sdk=$1 version=$2
-  [[ ! -L $sdk/bin && -f $sdk/bin/flutter && ! -L $sdk/bin/flutter &&
-     -f $sdk/bin/dart && ! -L $sdk/bin/dart ]] ||
-    die "cannot reuse Flutter $version at $sdk: expected regular SDK executables. SDK unchanged; inspect it or move it aside and retry the install."
-  verify_sdk_identity "$@"
-}

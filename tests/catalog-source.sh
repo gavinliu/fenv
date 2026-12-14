@@ -102,6 +102,11 @@ printf 'Catalog refresh checks passed\n'
 # Real CLI, two distinct local Git remotes and annotated tags, no network.
 [[ $(fenv latest) == 3.10.0 ]]
 [[ $(fenv latest --source ohos) == 3.10.0-ohos-1.0.0 ]]
+fenv install --list > releases
+grep -Fxq $'3.10.0\tFlutter' releases
+grep -Fxq $'3.10.0-ohos-1.0.0\tCPF-Flutter' releases
+fenv install 3.9.0
+[[ $(git -C "$FENV_ROOT/versions/3.9.0" rev-parse HEAD) == "$a" ]]
 fenv install latest --source flutter
 fenv install latest --source ohos
 [[ $(git -C "$FENV_ROOT/versions/3.10.0" rev-parse HEAD) == "$a" ]]
@@ -126,6 +131,8 @@ refuse_cli 'ambiguous Flutter version' fenv install latest
 export FENV_ROOT="$temp/not-installed"
 printf '3.10.0\t%s\n' "$up" > "$catalog"
 refuse_cli 'invalid version definition' fenv install latest
+printf '3.10.0\thttps:///missing-host\t%s\n' "$a" > "$catalog"
+refuse_cli 'invalid repository URL' fenv install --list
 printf '3.10.0\t%s\tbad\n' "$up" > "$catalog"
 refuse_cli 'invalid Git commit' fenv install 3.10.0
 [[ ! -e $FENV_ROOT ]]

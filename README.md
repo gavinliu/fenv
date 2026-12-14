@@ -108,12 +108,12 @@ Upstream and OpenHarmony SDKs can coexist. Use the full tag in `.flutter-version
 
 `fenv install` delegates to `flutter-build`. It clones the tag recorded in the local catalog, verifies the expected commit, and lets Flutter download the binaries for the host. It moves the SDK into `$(fenv root)/versions` after initialization succeeds.
 
-Before reusing an SDK, `fenv install` checks its Git checkout, recorded origin and commit against the catalog. A mismatch stops installation without resetting your work. This check runs at install time, not on every shim invocation, and does not detect uncommitted edits.
+Only `fenv install` checks whether an existing SDK matches the catalog. It reports a different Git commit separately from an unverifiable source and never replaces the existing SDK. This check does not detect uncommitted edits. You can still select and run a manually unpacked SDK, a symlink or a mirror checkout if both launchers work.
 
 ### Troubleshooting
 
-- **Missing Flutter or Dart:** For an incomplete managed checkout that matches the catalog, run `fenv install --repair 3.29.3` with the exact version, not `latest`. On success, check the printed backup path for your original SDK. This is not a way to replace unrelated directories or symlinks.
-- **Invalid selection:** `fenv versions` still lists installed SDKs, but does not mark one as active. It reports the invalid setting on stderr and exits with status 1. Correct the reported environment variable or file. If the version file path is a directory, inspect it before moving it aside.
+- **Missing Flutter or Dart:** Check both executables under `$(fenv root)/versions/<version>/bin`. If the SDK is incomplete, inspect its contents and preserve any local work before moving it aside and running `fenv install <version>`.
+- **Invalid selection:** `fenv versions` warns on stderr and lists installed SDKs on stdout without marking an active version. It returns 0 if the listing succeeds. Fix the reported file or environment variable before using `fenv version`, `fenv which` or `fenv exec`: these commands still fail on an invalid selection.
 - **Installation lock:** Wait for an active install or uninstall. For a possibly stale lock, first confirm that neither operation is running, then move only the reported lock directory aside and retry. For permission errors, check write access to the indicated directory.
 
 ## Command reference
@@ -121,7 +121,6 @@ Before reusing an SDK, `fenv install` checks its Git checkout, recorded origin a
 | Command | Purpose |
 | --- | --- |
 | `fenv install [version]` | Install an explicit version, `latest`, or the selected version when omitted. |
-| `fenv install --repair <version>` | Replace an incomplete managed SDK and keep the original as a backup. |
 | `fenv uninstall [--force] <version>` | Remove a managed SDK. Use `--force` to skip confirmation in scripts. |
 | `fenv local [version]` | Read or set the project version. Use `--unset` to clear it. |
 | `fenv global [version]` | Read or set the user default. Use `--unset` to clear it. |

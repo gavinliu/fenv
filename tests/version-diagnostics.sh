@@ -27,11 +27,11 @@ check_invalid() {
   shift
   local status=0
   "$repo/bin/fenv" "$@" > "$temp/out" 2> "$temp/error" || status=$?
-  [[ $status == 1 ]]
   if [[ $1 == versions ]]; then
+    [[ $status == 0 ]]
     cmp "$temp/unmarked" "$temp/out"
   else
-    [[ ! -s $temp/out ]]
+    [[ $status == 1 && ! -s $temp/out ]]
   fi
   grep -Fq 'invalid Flutter version' "$temp/error"
   grep -Fq "$source" "$temp/error"
@@ -72,4 +72,17 @@ export FENV_VERSION=system
 "$repo/bin/fenv" versions > "$temp/out" 2> "$temp/error"
 cmp "$temp/unmarked" "$temp/out"
 [[ ! -s $temp/error ]]
+# An empty inventory is valid. An occupied, non-directory path is not.
+export FENV_ROOT="$temp/empty" FENV_VERSION=broken
+"$repo/bin/fenv" versions > "$temp/out" 2> "$temp/error"
+[[ ! -s $temp/out && ! -e $FENV_ROOT ]]
+grep -Fq 'invalid Flutter version in FENV_VERSION' "$temp/error"
+mkdir "$FENV_ROOT"
+: > "$FENV_ROOT/versions"
+: > "$temp/not-a-root"
+for root in "$FENV_ROOT" "$temp/not-a-root"; do
+  if FENV_ROOT="$root" "$repo/bin/fenv" versions > "$temp/out" 2> "$temp/error"; then exit 1; fi
+  [[ ! -s $temp/out ]]
+  grep -Fq 'cannot list installed SDKs' "$temp/error"
+done
 printf 'Version diagnostics tests passed\n'

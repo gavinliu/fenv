@@ -24,6 +24,15 @@ reject() {
   [[ ! -s out && ! -e $FENV_ROOT/versions/.$version.lock && $(cat "$SETUPS") == setup ]]
 }
 
+# Git provenance only matters to an explicit install. Existing launchers
+# must remain usable without matching checkout metadata.
+check_usable() (
+  export FENV_VERSION=$version
+  [[ $(fenv versions) == "* $version" ]]
+  [[ $(fenv which dart) == "$sdk/bin/dart" ]]
+  [[ $(fenv exec flutter) == upstream ]]
+)
+
 git init -q upstream
 cat > upstream/bin/flutter <<'SDK'
 #!/usr/bin/env bash
@@ -55,10 +64,13 @@ private=https://mirror.invalid/private-marker.git
 define "$private" "$pin"
 reject 'Git origin differs' fenv install "$version"
 grep -Fq 'move it aside' err
+grep -Fq 'cannot verify SDK provenance' err
+check_usable
 other=$(git -C offline -c user.name=test -c user.email=test@example.invalid commit --allow-empty -qm next &&
         git -C offline rev-parse HEAD)
 define "$url" "$other"
 reject "expected commit $other, found $pin" fenv install latest
+grep -Fq 'Git commit mismatch' err
 define "$private" "$other"
 reject 'Git origin differs' flutter-build "$version" "$sdk"
 grep -Fq "expected commit $other, found $pin" err
@@ -71,8 +83,13 @@ reject 'exactly one local Git origin' fenv install "$version"
 git -C "$sdk" config --unset-all remote.origin.url
 git config --file "$GIT_CONFIG_GLOBAL" remote.origin.url "$url"
 reject 'exactly one local Git origin' fenv install "$version"
+define "$url" "$other"
+reject "expected commit $other, found $pin" fenv install "$version"
+grep -Fq 'Git commit mismatch' err
+define "$url" "$pin"
 git -C "$sdk" config remote.origin.url "$private"
 reject 'Git origin differs' fenv install "$version"
+check_usable
 git -C "$sdk" config remote.origin.url "$url"
 
 # Non-regular launchers and redirects to other SDKs cannot establish identity.
@@ -88,6 +105,8 @@ mv "$sdk" saved
 ln -s "$temp/saved" "$sdk"
 reject 'real SDK directory' fenv install "$version"
 [[ -L $sdk ]]
+grep -Fq 'cannot verify SDK provenance' err
+check_usable
 unlink "$sdk"
 mv saved "$sdk"
 
@@ -95,6 +114,8 @@ mv saved "$sdk"
 git init -q "$FENV_ROOT"
 mv "$sdk/.git" metadata
 reject 'missing Git checkout metadata' fenv install "$version"
+grep -Fq 'cannot verify SDK provenance' err
+check_usable
 mv metadata "$sdk/.git"
 git -C "$sdk" config core.worktree "$FENV_ROOT"
 reject 'not the root of its own Git checkout' fenv install "$version"
