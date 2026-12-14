@@ -8,61 +8,63 @@ die() {
   exit 1
 }
 
-case "${1:-}" in
+source "$build_dir/libexec/fenv-catalog"
+definitions=${FLUTTER_BUILD_DEFINITIONS:-$build_dir/share/flutter-build}/versions.tsv
+request=${1:-}
+case "$request" in
   -h|--help)
     printf 'Usage: flutter-build <version> <destination>\n       flutter-build <--list|--list-all> [--source flutter|ohos]\n'
     exit 0
     ;;
   --list|--list-all)
-    source_filter=
-    if [[ $# != 1 ]]; then
-      [[ $# == 3 && $2 == --source ]] ||
-        die "usage: flutter-build $1 [--source flutter|ohos]"
-      case "$3" in
-        flutter) source_filter=https://github.com/flutter/flutter.git ;;
-        ohos) source_filter=https://gitcode.com/CPF-Flutter/flutter_flutter.git ;;
-        *) die "unknown source: $3 (expected flutter or ohos)" ;;
-      esac
+    if [[ $# == 3 && $2 == --source ]]; then
+      set -- "$request" "$3"
+    elif [[ $# != 1 ]]; then
+      die "usage: flutter-build $request [--source flutter|ohos]"
     fi
+    aligned=0
+    if [[ -t 1 ]]; then aligned=1; fi
+    catalog_records "$@" | LC_ALL=C sort -t $'\t' -k1,1V -k2,2 |
+      LC_ALL=C awk -F '\t' -v aligned="$aligned" '
+        $2 == "https://github.com/flutter/flutter.git" { $2 = "Flutter" }
+        $2 == "https://gitcode.com/CPF-Flutter/flutter_flutter.git" { $2 = "CPF-Flutter" }
+        !aligned { print $1 "\t" $2; next }
+        {
+          versions[NR] = $1
+          sources[NR] = $2
+          if (length($1) > width) width = length($1)
+        }
+        END {
+          if (aligned) {
+            for (i = 1; i <= NR; i++) printf "%-*s  %s\n", width, versions[i], sources[i]
+          }
+        }
+      '
+    exit 0
+    ;;
+  --latest)
+    [[ $# == 2 ]] || die 'usage: flutter-build --latest <source>'
+    definition=$(latest_record "$2")
+    printf '%s\n' "${definition%%$'\t'*}"
+    exit 0
+    ;;
+  --install-latest)
+    [[ $# == 3 && -n $3 ]] || die 'usage: flutter-build --install-latest <source> <versions-directory>'
+    definition=$(latest_record "$2")
+    sdk=$3/${definition%%$'\t'*}
     ;;
   *)
     [[ $# == 2 && -n $2 ]] || die 'usage: flutter-build <version> <destination>'
+    [[ $request =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]] ||
+      die "invalid Flutter version: $request"
+    definition=$(catalog_records "$request")
+    [[ -n $definition ]] ||
+      die "Flutter $request is unavailable in the local definitions; update fenv to get newer versions"
+    sdk=$2
     ;;
 esac
 
-request=$1
-definitions=${FLUTTER_BUILD_DEFINITIONS:-$build_dir/share/flutter-build}/versions.tsv
-if [[ $request == --list || $request == --list-all ]]; then
-  [[ -r $definitions ]] || die "cannot read version definitions: $definitions"
-  aligned=0
-  if [[ -t 1 ]]; then aligned=1; fi
-  LC_ALL=C awk -F '\t' -v list="$request" -v source="$source_filter" '
-    source != "" && $2 != source { next }
-    list == "--list" && $1 !~ /^[0-9]+\.[0-9]+\.[0-9]+([-+]ohos(-[0-9]+\.[0-9]+\.[0-9]+)?)?$/ { next }
-    $2 == "https://github.com/flutter/flutter.git" { print $1 "\tFlutter"; next }
-    $2 == "https://gitcode.com/CPF-Flutter/flutter_flutter.git" { print $1 "\tCPF-Flutter"; next }
-    NF >= 2 { print $1 "\t" $2 }
-  ' "$definitions" | LC_ALL=C sort -t $'\t' -k1,1V -k2,2 |
-    LC_ALL=C awk -F '\t' -v aligned="$aligned" '
-      !aligned { print; next }
-      {
-        versions[NR] = $1
-        sources[NR] = $2
-        if (length($1) > width) width = length($1)
-      }
-      END {
-        if (aligned) {
-          for (i = 1; i <= NR; i++) printf "%-*s  %s\n", width, versions[i], sources[i]
-        }
-      }
-    '
-  exit 0
-fi
-
-[[ $request =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]] ||
-  die "invalid Flutter version: $request"
-
-sdk=$2
+IFS=$'\t' read -r request repository expected_commit <<< "$definition"
 case "$sdk" in
   /*) ;;
   *) sdk=$PWD/$sdk ;;
@@ -85,22 +87,12 @@ trap 'exit 129' HUP
 mkdir -p -- "${parent:-/}"
 acquire_sdk_lock "$sdk"
 if [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]]; then
+  source "$build_dir/libexec/fenv-sdk-identity"
+  verify_cached_sdk "$sdk" "$request" "$repository" "$expected_commit"
   printf 'Flutter %s is already installed\n' "$request"
   exit 0
 fi
-[[ ! -e $sdk && ! -L $sdk ]] || die "incomplete SDK directory already exists: $sdk"
-
-[[ -r $definitions ]] || die "cannot read version definitions: $definitions"
-definition=$(LC_ALL=C awk -F '\t' -v version="$request" '
-  $1 == version { print $2 "\t" $3; exit }
-' "$definitions")
-[[ -n $definition ]] ||
-  die "Flutter $request is unavailable in the local definitions; update fenv to get newer versions"
-IFS=$'\t' read -r repository expected_commit <<< "$definition"
-[[ $repository == https://* || $repository == file:///* ]] ||
-  die "invalid repository URL for Flutter $request"
-[[ $expected_commit =~ ^[0-9a-f]{40}$ ]] ||
-  die "invalid Git commit for Flutter $request"
+[[ ! -e $sdk && ! -L $sdk ]] || die "incomplete SDK directory already exists: $sdk; inspect it before installing"
 
 stage=$(mktemp -d "$parent/.install.XXXXXX")
 printf 'Cloning Flutter %s from %s…\n' "$request" "$repository"
@@ -117,5 +109,7 @@ printf 'Initializing Flutter %s for this host…\n' "$request"
   cd -- "$stage/flutter"
   CI=true ./bin/flutter --version --suppress-analytics
 )
+# A user-managed directory may have appeared while Flutter initialized.
+[[ ! -e $sdk && ! -L $sdk ]] || die "SDK destination appeared during installation: $sdk"
 mv -- "$stage/flutter" "$sdk"
 printf 'Installed Flutter %s in %s\n' "$request" "$sdk"

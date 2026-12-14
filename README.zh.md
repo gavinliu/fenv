@@ -14,11 +14,11 @@ fenv 沿用 [pyenv](https://github.com/pyenv/pyenv)、[rbenv](https://github.com
 brew install gavinliu/tap/fenv
 ```
 
-SDK 和用户配置默认存放在 `~/.fenv`。
+SDK 和用户配置默认存放在 `~/.fenv`。如果自定义 `FENV_ROOT`，请用 `"$HOME/.fenv"` 这样的绝对路径，避免切换目录后读到另一份缓存。
 
 ### 配置 Shell
 
-将对应的初始化命令加入你的 Shell 环境配置。
+将初始化命令加到 Shell 配置中，放在其他工具设置 `PATH` **之后**。重复执行会把 fenv 的 shim 重新放在最前面。
 
 **zsh**
 
@@ -32,7 +32,7 @@ eval "$(fenv init zsh)"
 eval "$(fenv init bash)"
 ```
 
-打开新终端，运行 `fenv --version` 确认配置生效。
+打开新终端。`fenv --version` 只能确认管理器的版本。锁定 SDK 后，还要按下方示例核对两个命令的实际路径。
 
 ### 更新 fenv
 
@@ -43,6 +43,14 @@ brew update
 brew upgrade gavinliu/tap/fenv
 ```
 
+旧终端可能还指向 Homebrew 的旧版本目录。请打开新终端，或通过新版入口重新初始化一次（Bash 用户将 `zsh` 换成 `bash`）：
+
+```sh
+eval "$("$(brew --prefix)/bin/fenv" init zsh)"
+```
+
+如果 Homebrew 的 `opt/fenv` 链接指向这份安装，初始化就会使用这个稳定路径，后续可自动跟随升级。否则，升级后需要重新初始化。
+
 ## 使用
 
 ### 安装 SDK 并锁定项目版本
@@ -51,9 +59,15 @@ brew upgrade gavinliu/tap/fenv
 fenv install 3.29.3
 cd /path/to/flutter-project
 fenv local 3.29.3
+command -v flutter
+command -v dart
+fenv which flutter
+fenv which dart
 flutter --version
 dart --version
 ```
+
+两次 `command -v` 的结果都应指向 fenv 的 `shims` 目录。两次 `fenv which` 的结果都应在 `$(fenv root)/versions/3.29.3/bin` 下。如果 SDK 版本不对，运行 `fenv version` 查看是否被当前终端的设置覆盖。
 
 把 `.flutter-version` 提交到 Git，团队成员就能共享同一个具体版本。之后在项目目录直接运行 `fenv install`，即可安装选中的版本。
 
@@ -94,6 +108,14 @@ flutter --version
 
 `fenv install` 将安装交给 `flutter-build`。它克隆本地目录记录的 Git 标签，校验提交，再由 Flutter 下载适合主机的二进制产物。初始化成功后，SDK 才会移入 `$(fenv root)/versions`。
 
+只有 `fenv install` 会核对已有 SDK 与版本表是否一致。提交不匹配和来源无法核实会分别提示，安装不会覆盖已有的 SDK。此检查不检测未提交的改动。只要 Flutter 和 Dart 都能运行，手动解压的 SDK、符号链接或镜像仓库仍可正常选择和使用。
+
+### 常见问题
+
+- **缺少 Flutter 或 Dart**：检查 `$(fenv root)/versions/<版本号>/bin` 中的两个可执行文件。如果 SDK 不完整，先检查并保留本地改动，再移走原目录，运行 `fenv install <版本号>`。
+- **版本配置无效**：`fenv versions` 会在标准错误中指出配置来源，在标准输出中列出已安装的 SDK，不标记当前版本。只要列表读取成功，退出码就是 0。`fenv version`、`fenv which` 和 `fenv exec` 仍会失败，请先修正对应的文件或环境变量。
+- **安装锁**：有进程正在安装或卸载时请等待。若提示可能有遗留锁，先确认没有安装或卸载进程，再只移走提示中的锁目录并重试。若提示权限不足，请检查对应目录的写权限。
+
 ## 命令参考
 
 | 命令 | 用途 |
@@ -113,7 +135,7 @@ flutter --version
 
 ## 开发
 
-运行 `bash tests/smoke.sh` 执行本地回归测试。[安装验证工作流](.github/workflows/install.yml) 在 macOS 和 Linux 上安装 fenv 与两种来源的 SDK，并检查版本输出。
+安装 Bash、zsh 和 Git 后运行 `bash tests/regressions.sh`。它会用本地 Git 仓库运行 `tests/smoke.sh` 和专项回归测试。[安装验证工作流](.github/workflows/install.yml) 在 PR 中分别用 Linux 和 macOS 运行这组测试，另外保留 Homebrew 和真实 SDK 的安装验证。
 
 版本定义存放于 `share/flutter-build/versions.tsv`。更新定义时，从两个仓库获取 Git 标签后执行：
 
@@ -123,4 +145,4 @@ git ls-remote --tags https://gitcode.com/CPF-Flutter/flutter_flutter.git > /tmp/
 tools/update-definitions /tmp/flutter-tags.txt /tmp/flutter-ohos-tags.txt
 ```
 
-每条定义记录标签、仓库 URL 和提交 SHA。用 `FLUTTER_BUILD_DEFINITIONS` 可以指定存放自定义 `versions.tsv` 的目录。
+每行用 Tab 分隔，依次是唯一标签、HTTPS 或本地 `file:///` 仓库地址、40 位小写 Git 提交 SHA。用 `FLUTTER_BUILD_DEFINITIONS` 可以指定存放自定义 `versions.tsv` 的目录。自动更新只新增标签。遇到标签缺失、来源或提交变更、标签重名时，工具会停止更新，保留原表供人工核对。

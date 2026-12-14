@@ -4,17 +4,14 @@ set -e
 fenv_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 source "$fenv_dir/libexec/fenv-common"
 
-resolve_latest() {
-  local source_name=flutter releases selected
-  if [[ $# != 1 ]]; then
-    [[ $# == 3 && $2 == --source ]] ||
-      die "usage: fenv $command latest [--source flutter|ohos]"
-    source_name=$3
+latest_source() {
+  if [[ $# == 1 ]]; then
+    printf 'flutter\n'
+    return
   fi
-  releases=$("$fenv_dir/bin/flutter-build" --list --source "$source_name") || return
-  [[ -n $releases ]] || die "no stable versions for $source_name in the local definitions"
-  selected=${releases##*$'\n'}
-  printf '%s\n' "${selected%%$'\t'*}"
+  [[ $# == 3 && $2 == --source ]] ||
+    die "usage: fenv $command latest [--source flutter|ohos]"
+  printf '%s\n' "$3"
 }
 
 command=${1:-help}
@@ -57,7 +54,8 @@ HELP
       exec "$fenv_dir/bin/flutter-build" "$@"
     fi
     if [[ $request == latest ]]; then
-      request=$(resolve_latest "$@")
+      source_name=$(latest_source "$@")
+      exec "$fenv_dir/bin/flutter-build" --install-latest "$source_name" "$FENV_ROOT/versions"
     else
       [[ $# -le 1 ]] || die 'usage: fenv install [version|latest|--list|--list-all]'
     fi
@@ -74,7 +72,8 @@ HELP
     uninstall_sdk "$@"
     ;;
   latest)
-    resolve_latest latest "$@"
+    source_name=$(latest_source latest "$@")
+    exec "$fenv_dir/bin/flutter-build" --latest "$source_name"
     ;;
   --version)
     [[ $# == 0 ]] || die 'usage: fenv --version'
@@ -100,7 +99,8 @@ HELP
   local|global)
     request=${1-}
     if [[ $request == latest ]]; then
-      request=$(resolve_latest "$@")
+      source_name=$(latest_source "$@")
+      request=$("$fenv_dir/bin/flutter-build" --latest "$source_name")
     else
       [[ $# -le 1 ]] || die "usage: fenv $command [version|latest]"
     fi
@@ -121,8 +121,18 @@ HELP
     printf '%s (set by %s)\n' "$version" "$version_source"
     ;;
   versions)
-    resolve_version
-    for sdk in "$FENV_ROOT"/versions/*; do
+    # Resolution reports its own diagnostic on stderr. Do not fall back to
+    # a lower-priority selection or fail an otherwise successful inventory.
+    version=$(resolve_version && printf '%s\n' "$version") || version=
+    versions_dir=$FENV_ROOT/versions
+    if [[ -e $FENV_ROOT || -L $FENV_ROOT ]]; then
+      [[ -d $FENV_ROOT && -x $FENV_ROOT ]] || die "cannot list installed SDKs: $FENV_ROOT"
+    fi
+    if [[ -e $versions_dir || -L $versions_dir ]]; then
+      [[ -d $versions_dir && -r $versions_dir && -x $versions_dir ]] ||
+        die "cannot list installed SDKs: $versions_dir"
+    fi
+    for sdk in "$versions_dir"/*; do
       [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]] || continue
       name=${sdk##*/}
       if [[ $name == "$version" ]]; then
@@ -167,13 +177,12 @@ HELP
       bash|zsh) ;;
       *) die 'supported shells: bash, zsh' ;;
     esac
-    printf 'case ":$PATH:" in *:%q:*) ;; *) export PATH=%q:"$PATH" ;; esac\n' \
-      "$fenv_dir/bin" "$fenv_dir/bin"
-    printf 'case ":$PATH:" in *:%q:*) ;; *) export PATH=%q:"$PATH" ;; esac\n' \
-      "$fenv_dir/shims" "$fenv_dir/shims"
+    fenv_path_dirs
+    cat "$fenv_dir/libexec/fenv-path"
+    printf '_fenv_path init %q %q\nunset -f _fenv_path\n' "$shell_dir" "$shell_cellar"
     cat "$fenv_dir/libexec/fenv-shell"
     if [[ $shell == bash ]]; then
-      printf 'if [[ $- == *i* ]]; then source %q; fi\n' "$fenv_dir/completions/bash"
+      printf 'if [[ $- == *i* ]]; then source %q; fi\n' "$shell_dir/completions/bash"
     else
       cat <<'ZSH'
 if [[ -o interactive ]]; then

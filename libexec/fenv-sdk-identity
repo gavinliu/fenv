@@ -1,0 +1,48 @@
+# Only checked by an explicit install, under the SDK lock. Never replace a
+# checkout here: it may contain user changes, including a deliberate upgrade.
+sdk_source_label() {
+  case "$1" in
+    https://github.com/flutter/flutter.git) printf 'Flutter upstream' ;;
+    https://gitcode.com/CPF-Flutter/flutter_flutter.git) printf 'CPF-Flutter' ;;
+    file:///*) printf 'local repository' ;;
+    *) printf 'custom repository' ;;
+  esac
+}
+
+verify_cached_sdk() (
+  local sdk=$1 version=$2 repository=$3 expected=$4 root top actual origin reason=
+  reject_cache() {
+    die "cannot reuse Flutter $version at $sdk: ${2:-cannot verify SDK provenance}: $1. SDK unchanged; inspect it or move it aside and retry the install."
+  }
+
+  [[ -d $sdk && ! -L $sdk ]] || reject_cache 'expected a real SDK directory'
+
+  [[ ! -L $sdk/bin && -f $sdk/bin/flutter && ! -L $sdk/bin/flutter &&
+     -f $sdk/bin/dart && ! -L $sdk/bin/dart ]] ||
+    reject_cache 'expected regular SDK executables'
+
+  # A parent repository or a Git hook environment must not identify this SDK.
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+  export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=
+  [[ ! -L $sdk/.git && ( -d $sdk/.git || -f $sdk/.git ) ]] ||
+    reject_cache 'missing Git checkout metadata'
+  root=$(cd -- "$sdk" && pwd -P) || reject_cache 'cannot resolve SDK directory'
+  if ! top=$(git -C "$sdk" rev-parse --show-toplevel 2>/dev/null) || [[ $root != "$top" ]]; then
+    reject_cache 'not the root of its own Git checkout'
+  fi
+  actual=$(git -C "$sdk" rev-parse --verify 'HEAD^{commit}' 2>/dev/null) ||
+    reject_cache 'missing Git HEAD commit'
+
+  # Compare the recorded logical URL, not a mirror expanded by url.insteadOf.
+  # Require exactly one origin and never echo arbitrary URLs in diagnostics.
+  if ! origin=$(git -C "$sdk" config --local --get-all remote.origin.url 2>/dev/null |
+    awk 'NR == 1 { url = $0 } END { if (NR != 1 || url == "") exit 1; print url }'); then
+    reason='expected exactly one local Git origin URL'
+  elif [[ $origin != "$repository" ]]; then
+    reason="Git origin differs (expected $(sdk_source_label "$repository"), found $(sdk_source_label "$origin"); URLs hidden)"
+  fi
+  if [[ $actual != "$expected" ]]; then
+    reject_cache "expected commit $expected, found $actual${reason:+; $reason}" 'Git commit mismatch'
+  fi
+  [[ -z $reason ]] || reject_cache "$reason"
+)

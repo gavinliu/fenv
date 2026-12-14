@@ -1,0 +1,43 @@
+# The cache and version files use bare tags as keys. Validate the whole snapshot
+# before filtering by source: a second definition must never depend on row order.
+catalog_records() {
+  local query=$1 source_filter=
+  if [[ $# == 2 ]]; then
+    case "$2" in
+      flutter) source_filter=https://github.com/flutter/flutter.git ;;
+      ohos) source_filter=https://gitcode.com/CPF-Flutter/flutter_flutter.git ;;
+      *) die "unknown source: $2 (expected flutter or ohos)" ;;
+    esac
+  fi
+
+  [[ -r $definitions ]] || die "cannot read version definitions: $definitions"
+  LC_ALL=C awk -F '\t' -v query="$query" -v source="$source_filter" '
+    function fail(message) {
+      printf "flutter-build: %s (line %d)\n", message, NR > "/dev/stderr"
+      failed = 1
+      exit 1
+    }
+    NF != 3 || $1 !~ /^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$/ {
+      fail("invalid version definition")
+    }
+    $2 !~ /^(https:\/\/[^\/[:space:]]+[^[:space:]]*|file:\/\/\/.+)$/ || $2 ~ /[[:cntrl:]]/ {
+      fail("invalid repository URL for Flutter " $1)
+    }
+    length($3) != 40 || $3 ~ /[^0-9a-f]/ { fail("invalid Git commit for Flutter " $1) }
+    seen[$1]++ { fail("ambiguous Flutter version: " $1) }
+    source != "" && $2 != source { next }
+    query == "--list" && $1 !~ /^[0-9]+\.[0-9]+\.[0-9]+([-+]ohos(-[0-9]+\.[0-9]+\.[0-9]+)?)?$/ { next }
+    query == "--list" || query == "--list-all" || query == $1 { rows[++count] = $0 }
+    END {
+      if (!failed) for (i = 1; i <= count; i++) print rows[i]
+    }
+  ' "$definitions"
+}
+
+# Keep the raw repository and commit alongside the tag until installation.
+latest_record() {
+  local record
+  record=$(catalog_records --list "$1" | LC_ALL=C sort -t $'\t' -k1,1V | tail -n 1) || return
+  [[ -n $record ]] || die "no stable versions for $1 in the local definitions"
+  printf '%s\n' "$record"
+}

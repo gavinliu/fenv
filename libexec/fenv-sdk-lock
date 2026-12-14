@@ -1,13 +1,45 @@
 # Install and uninstall coordinate using the same lock for an SDK destination.
 
+sdk_lock_pid() {
+  local pid
+  [[ ! -L $sdk_lock && -f $sdk_lock/pid && ! -L $sdk_lock/pid ]] || return 1
+  IFS= read -r -n 11 pid 2>/dev/null < "$sdk_lock/pid" || return 1
+  [[ $pid =~ ^[1-9][0-9]{0,9}$ && $pid -le 2147483647 ]] || return 1
+  printf '%s\n' "$pid"
+}
+
 acquire_sdk_lock() {
-  local destination=$1 attempts=0 parent
+  local destination=$1 attempts=0 parent error retried= owner problem previous=
   parent=${destination%/*}
   sdk_lock=$parent/.${destination##*/}.lock
-  while ! mkdir -- "$sdk_lock" 2>/dev/null; do
-    if [[ -e $sdk_lock && ! -d $sdk_lock ]]; then
+  owns_lock=
+  while ! error=$(mkdir -- "$sdk_lock" 2>&1); do
+    if [[ -L $sdk_lock || ( -e $sdk_lock && ! -d $sdk_lock ) ]]; then
       die "installation lock path is occupied: $sdk_lock"
     fi
+    if [[ ! -d $sdk_lock ]]; then
+      # A competing owner may have just released it. Retry once, without
+      # treating a genuine mkdir failure (e.g. read-only storage) as contention.
+      [[ -z $retried ]] || die "cannot create SDK lock at $sdk_lock: $error"
+      retried=1
+      continue
+    fi
+    if [[ ! -w ${parent:-/} || ! -x ${parent:-/} ]]; then
+      die "cannot create SDK lock at $sdk_lock: permission denied on ${parent:-/}"
+    fi
+    retried=
+    problem=
+    if ! owner=$(sdk_lock_pid); then
+      problem="missing, unreadable or invalid owner PID"
+    elif ! kill -0 "$owner" 2>/dev/null && [[ -z $(ps -p "$owner" -o pid= 2>/dev/null) ]]; then
+      problem="possibly stale lock (PID $owner not visible)"
+    fi
+    # mkdir and writing the PID are separate operations. Check twice and
+    # never steal the lock: PID visibility/reuse cannot prove ownership.
+    if [[ -n $problem && $problem == "$previous" ]]; then
+      die "SDK lock at $sdk_lock: $problem; only after confirming no install or uninstall is running, move the lock directory aside and retry"
+    fi
+    previous=$problem
     if [[ $attempts == 0 ]]; then
       printf 'Waiting for the SDK lock at %s…\n' "$sdk_lock" >&2
     fi
@@ -17,13 +49,19 @@ acquire_sdk_lock() {
     attempts=$((attempts + 1))
     sleep 1
   done
-  owns_lock=1
-  printf '%s\n' "$$" > "$sdk_lock/pid"
+  owner=${BASHPID:-$$}
+  if ! printf '%s\n' "$owner" > "$sdk_lock/pid"; then
+    rmdir -- "$sdk_lock" 2>/dev/null || :
+    die "cannot write SDK lock owner at $sdk_lock/pid"
+  fi
+  owns_lock=$owner
 }
 
 release_sdk_lock() {
-  if [[ -n ${owns_lock:-} ]]; then
+  local owner
+  if [[ -n ${owns_lock:-} ]] && owner=$(sdk_lock_pid) && [[ $owner == "$owns_lock" ]]; then
     rm -f -- "$sdk_lock/pid" || :
     rmdir -- "$sdk_lock" || :
   fi
+  owns_lock=
 }

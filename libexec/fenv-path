@@ -1,0 +1,38 @@
+# Shared by the Bash CLI and the Bash/zsh code emitted by init. Operate on
+# PATH at evaluation time, retaining empty fields and all unrelated entries.
+_fenv_path() {
+  local mode=$1 install_dir=$2 cellar=$3 dir keg
+  local remainder=${PATH-}${PATH+:} result= separator=
+  local release='^[0-9]+\.[0-9]+\.[0-9]+(_[0-9]+)?$'
+  if [[ $mode == init ]]; then
+    result=$install_dir/shims:$install_dir/bin
+    separator=:
+  fi
+  while [[ -n $remainder ]]; do
+    dir=${remainder%%:*}
+    remainder=${remainder#*:}
+    if [[ $mode == init ]]; then
+      [[ $dir != "$install_dir/shims" && $dir != "$install_dir/bin" ]] || continue
+    else
+      # Also avoid recursion through an alias to our shims.
+      [[ ! ${dir:-.} -ef $install_dir/shims ]] || continue
+    fi
+    # Remove versioned entries left by older init scripts, including kegs
+    # already removed by brew cleanup. Never match another prefix or tap.
+    if [[ -n $cellar && $dir == "$cellar/"* ]]; then
+      keg=${dir#"$cellar/"}
+      keg=${keg%%/*}
+      if [[ $keg =~ $release ]]; then
+        [[ $dir != "$cellar/$keg/libexec/shims" ]] || continue
+        [[ $mode != init || $dir != "$cellar/$keg/libexec/bin" ]] || continue
+      fi
+    fi
+    result=$result$separator$dir
+    separator=:
+  done
+  if [[ $mode == init ]]; then
+    export PATH="$result"
+  else
+    printf '%s\n' "$result"
+  fi
+}

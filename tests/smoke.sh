@@ -7,6 +7,7 @@ trap 'rm -rf -- "$temp"' EXIT
 export FENV_ROOT="$temp/sdk cache"
 unset FENV_VERSION FLUTTER_BUILD_DEFINITIONS
 mkdir -p "$temp/project/subdir" "$temp/tools"
+host_path=$PATH
 export PATH="$repo/bin:$temp/tools:$PATH"
 
 printf '#!/bin/bash\necho system-flutter\n' > "$temp/tools/flutter"
@@ -22,10 +23,11 @@ make_repository() {
 #!/usr/bin/env bash
 set -e
 if [[ ${1:-} == --version ]]; then
-  [[ $CI == true && $2 == --suppress-analytics ]]
-  git rev-parse --verify HEAD >/dev/null
+  # Bash 3.2 does not reliably exit on a failed [[ ... ]] under set -e.
+  [[ $CI == true && $2 == --suppress-analytics ]] || exit 1
+  git rev-parse --verify HEAD >/dev/null || exit 1
   printf 'setup\n' >> "$SETUPS"
-  [[ ${FAIL_SETUP:-0} == 0 ]]
+  [[ ${FAIL_SETUP:-0} == 0 ]] || exit 1
   sleep 1
   printf '%s\n' initialized > bin/cache-ready
 else
@@ -53,6 +55,8 @@ mkdir -p "$temp/definitions"
   make_repository upstream "$upstream"
   make_repository ohos "$ohos"
 } > "$temp/definitions/versions.tsv"
+upstream_sha=$(git -C "$temp/upstream" rev-parse HEAD)
+ohos_sha=$(git -C "$temp/ohos" rev-parse HEAD)
 
 # Block Git entirely while checking that listing works with either catalog.
 cat > "$temp/tools/git" <<'MOCK'
@@ -89,23 +93,31 @@ expected_list=$(printf '%s\tfile://%s/upstream\n%s\tfile://%s/ohos\n' "$upstream
 [[ $(flutter-build --list) == "$expected_list" ]]
 [[ ! -e $FENV_ROOT && ! -e $SETUPS ]]
 mkdir -p "$temp/latest-definitions"
-cat > "$temp/latest-definitions/versions.tsv" <<'CATALOG'
-3.10.2	https://github.com/flutter/flutter.git
-4.0.0-0.1.pre	https://github.com/flutter/flutter.git
-3.9.2	https://github.com/flutter/flutter.git
-3.10.2+ohos-1.0.10	https://gitcode.com/CPF-Flutter/flutter_flutter.git
-3.10.2+ohos-1.0.9	https://gitcode.com/CPF-Flutter/flutter_flutter.git
-4.0.0+ohos-0.0.1-pre	https://gitcode.com/CPF-Flutter/flutter_flutter.git
+cat > "$temp/latest-definitions/versions.tsv" <<CATALOG
+3.10.2	https://github.com/flutter/flutter.git	$upstream_sha
+4.0.0-0.1.pre	https://github.com/flutter/flutter.git	$upstream_sha
+3.9.2	https://github.com/flutter/flutter.git	$upstream_sha
+3.10.2+ohos-1.0.10	https://gitcode.com/CPF-Flutter/flutter_flutter.git	$ohos_sha
+3.10.2+ohos-1.0.9	https://gitcode.com/CPF-Flutter/flutter_flutter.git	$ohos_sha
+4.0.0+ohos-0.0.1-pre	https://gitcode.com/CPF-Flutter/flutter_flutter.git	$ohos_sha
 CATALOG
 (
   export FENV_ROOT="$temp/latest-root" FLUTTER_BUILD_DEFINITIONS="$temp/latest-definitions"
+  # Use real local Git checkouts for cached installs; listings stay Git-free.
+  export PATH="$repo/bin:$host_path" GIT_ALLOW_PROTOCOL=file
   for version in 3.10.2 3.10.2+ohos-1.0.10; do
-    mkdir -p "$FENV_ROOT/versions/$version/bin"
-    cp "$temp/tools/flutter" "$FENV_ROOT/versions/$version/bin/flutter"
-    cp "$temp/tools/flutter" "$FENV_ROOT/versions/$version/bin/dart"
+    fixture=$temp/upstream
+    if [[ $version == *ohos* ]]; then fixture=$temp/ohos; fi
+    origin=$(awk -F '\t' -v v="$version" '$1 == v { print $2 }' "$FLUTTER_BUILD_DEFINITIONS/versions.tsv")
+    git -C "$fixture" tag "$version"
+    git -c advice.detachedHead=false clone -q --branch "$version" "$fixture" "$FENV_ROOT/versions/$version"
+    git -C "$FENV_ROOT/versions/$version" remote set-url origin "$origin"
   done
   [[ $(fenv install latest) == 'Flutter 3.10.2 is already installed' ]]
   [[ $(fenv install latest --source ohos) == 'Flutter 3.10.2+ohos-1.0.10 is already installed' ]]
+)
+(
+  export FENV_ROOT="$temp/latest-root" FLUTTER_BUILD_DEFINITIONS="$temp/latest-definitions"
   [[ $(fenv latest) == 3.10.2 ]]
   [[ $(fenv latest --source ohos) == 3.10.2+ohos-1.0.10 ]]
   export FENV_ROOT="$temp/latest-config"
