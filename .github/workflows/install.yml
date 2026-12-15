@@ -69,7 +69,7 @@ jobs:
             shim=$(command -v "$tool")
             executable=$(fenv which "$tool")
             printf '%s: %s -> %s\n' "$tool" "$shim" "$executable"
-            [[ "$shim" == "$(pwd -P)/shims/$tool" ]]
+            [[ "$shim" == "$FENV_ROOT/shims/$tool" ]]
             [[ "$executable" == "$FENV_ROOT/versions/$FLUTTER_VERSION/bin/$tool" ]]
           done
 

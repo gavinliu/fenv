@@ -67,7 +67,7 @@ flutter --version
 dart --version
 ```
 
-两次 `command -v` 的结果都应指向 fenv 的 `shims` 目录。两次 `fenv which` 的结果都应在 `$(fenv root)/versions/3.29.3/bin` 下。如果 SDK 版本不对，运行 `fenv version` 查看是否被当前终端的设置覆盖。
+两次 `command -v` 的结果都应指向 `$(fenv root)/shims`（默认为 `~/.fenv/shims`）。两次 `fenv which` 的结果都应在 `$(fenv root)/versions/3.29.3/bin` 下。如果 SDK 版本不对，运行 `fenv version` 查看是否被当前终端的设置覆盖。
 
 把 `.flutter-version` 提交到 Git，团队成员就能共享同一个具体版本。之后在项目目录直接运行 `fenv install`，即可安装选中的版本。
 
@@ -99,7 +99,7 @@ flutter --version
 
 ## 工作原理
 
-`fenv init` 将两个 shim 加入 `PATH`。每次运行 `flutter` 或 `dart`，shim 都会解析当前版本并执行对应 SDK 中的命令。版本按以下优先级选择：
+`fenv init` 在 `$(fenv root)/shims` 下创建或更新 `flutter` 和 `dart`，并将该目录放在 `PATH` 首位。每次运行 `flutter` 或 `dart`，shim 都会解析当前版本并执行对应 SDK 中的命令。版本按以下优先级选择：
 
 1. `FENV_VERSION` 环境变量，可用 `fenv shell` 设置。
 2. 从当前目录向上找到的最近一份 `.flutter-version`。

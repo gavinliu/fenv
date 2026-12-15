@@ -81,10 +81,29 @@ fenv_path_dirs() {
   shell_brew=$prefix
 }
 
+install_shims() (
+  local dir=$1 tool file temp content
+  mkdir -p -- "$dir"
+  for tool in flutter dart; do
+    file=$dir/$tool
+    [[ ! -d $file ]] || die "cannot install shim: $file is a directory"
+    printf -v content '#!/usr/bin/env bash\nexec %q exec %s "$@"' "$shell_dir/bin/fenv" "$tool"
+    if [[ -f $file && -x $file && ! -L $file ]] && [[ $(<"$file") == "$content" ]]; then
+      continue
+    fi
+    temp=$(mktemp "$file.XXXXXX")
+    trap 'rm -f -- "$temp"' EXIT
+    printf '%s\n' "$content" > "$temp"
+    chmod 755 "$temp"
+    mv -f -- "$temp" "$file"
+    trap - EXIT
+  done
+)
+
 system_path() {
   fenv_path_dirs
   source "$fenv_dir/libexec/fenv-path"
-  _fenv_path system "$shell_dir" "$shell_brew"
+  _fenv_path system "$shell_dir" "$shell_brew" "${FENV_ROOT%/}/shims"
 }
 
 sdk_prefix() {

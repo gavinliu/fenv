@@ -178,8 +178,10 @@ HELP
       *) die 'supported shells: bash, zsh' ;;
     esac
     fenv_path_dirs
+    shims=${FENV_ROOT%/}/shims
+    install_shims "$shims"
     cat "$fenv_dir/libexec/fenv-path"
-    printf '_fenv_path init %q %q\nunset -f _fenv_path\n' "$shell_dir" "$shell_brew"
+    printf '_fenv_path init %q %q %q\nunset -f _fenv_path\n' "$shell_dir" "$shell_brew" "$shims"
     cat "$fenv_dir/libexec/fenv-shell"
     if [[ $shell == bash ]]; then
       printf 'if [[ $- == *i* ]]; then source %q; fi\n' "$shell_dir/completions/bash"

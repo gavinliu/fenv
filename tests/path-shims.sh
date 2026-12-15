@@ -38,19 +38,31 @@ init=$(fenv init "$shell")
 PATH="$tools:$PATH"
 [[ $(flutter) == system-flutter ]]
 eval "$init"
-[[ $PATH == "$repo/shims:$repo/bin:$tools:$tail" ]]
+[[ $PATH == "$FENV_ROOT/shims:$repo/bin:$tools:$tail" ]]
+for tool in flutter dart; do
+  [[ $(command -v "$tool") == "$FENV_ROOT/shims/$tool" ]]
+done
+chmod -x "$FENV_ROOT/shims/dart"
 eval "$(fenv init "$shell")"
-[[ $PATH == "$repo/shims:$repo/bin:$tools:$tail" ]]
+[[ $PATH == "$FENV_ROOT/shims:$repo/bin:$tools:$tail" ]]
 [[ $(flutter) == managed-flutter && $(dart) == managed-dart ]]
 [[ $(fenv root) == "$FENV_ROOT" ]]
-ln -s "$repo/shims" "$HOME/shim-alias-$shell"
-PATH="$repo/shims:$repo/bin:$HOME/shim-alias-$shell:$tools:$tail"
+ln -s "$FENV_ROOT/shims" "$HOME/shim-alias-$shell"
+PATH="$FENV_ROOT/shims:$repo/shims:$repo/bin:$HOME/shim-alias-$shell:$tools:$tail"
 fenv shell system
 [[ $(fenv which flutter) == "$tools/flutter" && $(dart) == system-dart ]]
 fenv shell --unset
+old_root=$FENV_ROOT
+PATH="$old_root/shims:$repo/bin:$tools:$tail"
+export FENV_ROOT="$HOME/second root"
+[[ $(FENV_VERSION=system fenv which dart) == "$tools/dart" ]]
+eval "$(fenv init "$shell")"
+[[ $PATH == "$FENV_ROOT/shims:$repo/bin:$tools:$tail" ]]
+[[ $(FENV_VERSION=system flutter) == system-flutter ]]
+export FENV_ROOT=$old_root
 unset PATH
 eval "$init"
-[[ $PATH == "$repo/shims:$repo/bin" ]]
+[[ $PATH == "$FENV_ROOT/shims:$repo/bin" ]]
 echo "$shell: precedence, eval-time PATH preservation and system passed"
 CHECK
 
@@ -76,7 +88,7 @@ ln -sfn "$new/bin/fenv" "$brew/bin/fenv"
 if [[ $scenario != no-opt ]]; then ln -sfn "$new" "$brew/opt/fenv"; fi
 if [[ $scenario == removed ]]; then mv "$old" "$brew/removed"; fi
 if [[ $scenario != no-opt ]]; then
-  [[ $PATH == "$alias_dir/shims:$alias_dir/bin:$tail" ]]
+  [[ $PATH == "$FENV_ROOT/shims:$alias_dir/bin:$tail" ]]
   [[ $(fenv --version) == "fenv 0.3.0" && $(flutter) == managed-flutter ]]
 else
   alias_dir=$new/libexec
@@ -91,7 +103,7 @@ fi
 [[ $(FENV_VERSION=system "$brew/bin/fenv" which flutter) == "$tools/flutter" ]]
 eval "$("$brew/bin/fenv" init "$shell")"
 eval "$(fenv init "$shell")"
-[[ $PATH == "$alias_dir/shims:$alias_dir/bin:$tail" ]]
+[[ $PATH == "$FENV_ROOT/shims:$alias_dir/bin:$tail" ]]
 [[ $(fenv --version) == "fenv 0.3.0" && $(dart) == managed-dart ]]
 [[ $(FENV_VERSION=system flutter) == system-flutter ]]
 echo "$shell: Homebrew $scenario passed"

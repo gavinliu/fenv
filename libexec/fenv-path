@@ -1,13 +1,13 @@
 # Shared by the Bash CLI and the Bash/zsh code emitted by init. Operate on
 # PATH at evaluation time, retaining empty fields and all unrelated entries.
 _fenv_path() {
-  local mode=$1 install_dir=$2 brew=$3 dir
+  local mode=$1 install_dir=$2 brew=$3 shims=$4 dir
   local remainder=${PATH-}${PATH+:} result= separator=
   # Match only fenv's own paths, even after brew cleanup or a stale opt link.
   local managed='^(opt/fenv|Cellar/fenv/[0-9]+\.[0-9]+\.[0-9]+(_[0-9]+)?)/libexec/'
   if [[ $mode == init ]]; then
     managed+='(shims|bin)$'
-    result=$install_dir/shims:$install_dir/bin
+    result=$shims:$install_dir/bin
     separator=:
   else
     managed+='shims$'
@@ -15,11 +15,16 @@ _fenv_path() {
   while [[ -n $remainder ]]; do
     dir=${remainder%%:*}
     remainder=${remainder#*:}
+    [[ $dir != "$shims" ]] || continue
+    # A shell can switch roots before re-running init or invoking system.
+    if [[ -n ${_FENV_SHIMS:-} && $dir == "$_FENV_SHIMS" ]]; then
+      continue
+    fi
     if [[ $mode == init ]]; then
       [[ $dir != "$install_dir/shims" && $dir != "$install_dir/bin" ]] || continue
     else
       # Also avoid recursion through an alias to our shims.
-      [[ ! ${dir:-.} -ef $install_dir/shims ]] || continue
+      [[ ! ${dir:-.} -ef $shims && ! ${dir:-.} -ef $install_dir/shims ]] || continue
     fi
     if [[ -n $brew && $dir == "$brew/"* && ${dir#"$brew/"} =~ $managed ]]; then
       continue
@@ -28,7 +33,7 @@ _fenv_path() {
     separator=:
   done
   if [[ $mode == init ]]; then
-    export PATH="$result"
+    export _FENV_SHIMS="$shims" PATH="$result"
   else
     printf '%s\n' "$result"
   fi

@@ -67,7 +67,7 @@ flutter --version
 dart --version
 ```
 
-Both `command -v` results should be in fenv's `shims` directory. Both `fenv which` results should be under `$(fenv root)/versions/3.29.3/bin`. If the SDK differs, run `fenv version` to check for a shell override.
+Both `command -v` results should be in `$(fenv root)/shims` (default `~/.fenv/shims`). Both `fenv which` results should be under `$(fenv root)/versions/3.29.3/bin`. If the SDK differs, run `fenv version` to check for a shell override.
 
 Commit `.flutter-version` to share the exact SDK version with your team. With that file in place, running `fenv install` from the project installs the selected version.
 
@@ -99,7 +99,7 @@ Upstream and OpenHarmony SDKs can coexist. Use the full tag in `.flutter-version
 
 ## How it works
 
-`fenv init` puts two shims on `PATH`. Each invocation of `flutter` or `dart` resolves the active SDK and runs its executable. Version selection follows this order:
+`fenv init` creates or updates the `flutter` and `dart` shims in `$(fenv root)/shims` and prepends that directory to `PATH`. Each invocation of `flutter` or `dart` resolves the active SDK and runs its executable. Version selection follows this order:
 
 1. `FENV_VERSION`, which can be set with `fenv shell`.
 2. The nearest `.flutter-version` found in the current directory or its parents.
