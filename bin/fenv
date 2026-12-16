@@ -133,7 +133,7 @@ HELP
         die "cannot list installed SDKs: $versions_dir"
     fi
     for sdk in "$versions_dir"/*; do
-      [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]] || continue
+      sdk_has_launchers "$sdk" || continue
       name=${sdk##*/}
       if [[ $name == "$version" ]]; then
         printf '* %s\n' "$name"

@@ -9,8 +9,43 @@ sdk_source_label() {
   esac
 }
 
+# Read the local, unexpanded fetch URL. Prefer origin when it is configured.
+# Older fenv versions could inherit clone.defaultRemoteName, so without origin
+# accept one other configured remote, with exactly one URL.
+sdk_local_source() (
+  set -o pipefail
+  git -C "$1" config --local --no-includes --null --get-regexp '^remote\..*\.[^.]+$' 2>/dev/null |
+    (
+      local entry key name remote= multiple= origin= url= origin_urls=0 urls=0
+      while IFS= read -r -d '' entry; do
+        key=${entry%%$'\n'*}
+        name=${key#remote.}
+        name=${name%.*}
+        [[ -n $name ]] || return 1
+        if [[ -n $remote && $remote != "$name" ]]; then multiple=1; fi
+        remote=$name
+        if [[ $key == *.url ]]; then
+          url=${entry#*$'\n'}
+          [[ $url != "$entry" ]] || url=
+          urls=$((urls + 1))
+          if [[ $name == origin ]]; then
+            origin=$url
+            origin_urls=$((origin_urls + 1))
+          fi
+        fi
+      done
+      if [[ $origin_urls == 1 && -n $origin && $origin != *$'\n'* ]]; then
+        printf 'origin\t%s\n' "$origin"
+      elif [[ $origin_urls == 0 && -z $multiple && $urls == 1 && -n $url && $url != *$'\n'* ]]; then
+        printf 'remote\t%s\n' "$url"
+      else
+        return 1
+      fi
+    )
+)
+
 verify_cached_sdk() (
-  local sdk=$1 version=$2 repository=$3 expected=$4 root top actual origin reason=
+  local sdk=$1 version=$2 repository=$3 expected=$4 root top actual source source_kind source_url reason=
   reject_cache() {
     die "cannot reuse Flutter $version at $sdk: ${2:-cannot verify SDK provenance}: $1. SDK unchanged; inspect it or move it aside and retry the install."
   }
@@ -34,12 +69,14 @@ verify_cached_sdk() (
     reject_cache 'missing Git HEAD commit'
 
   # Compare the recorded logical URL, not a mirror expanded by url.insteadOf.
-  # Require exactly one origin and never echo arbitrary URLs in diagnostics.
-  if ! origin=$(git -C "$sdk" config --local --get-all remote.origin.url 2>/dev/null |
-    awk 'NR == 1 { url = $0 } END { if (NR != 1 || url == "") exit 1; print url }'); then
-    reason='expected exactly one local Git origin URL'
-  elif [[ $origin != "$repository" ]]; then
-    reason="Git origin differs (expected $(sdk_source_label "$repository"), found $(sdk_source_label "$origin"); URLs hidden)"
+  if ! source=$(sdk_local_source "$sdk"); then
+    reason='expected exactly one local Git origin URL or a single custom remote with one local URL'
+  else
+    source_kind=${source%%$'\t'*}
+    source_url=${source#*$'\t'}
+    if [[ $source_url != "$repository" ]]; then
+      reason="Git $source_kind differs (expected $(sdk_source_label "$repository"), found $(sdk_source_label "$source_url"); URLs hidden)"
+    fi
   fi
   if [[ $actual != "$expected" ]]; then
     reject_cache "expected commit $expected, found $actual${reason:+; $reason}" 'Git commit mismatch'

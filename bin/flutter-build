@@ -96,12 +96,13 @@ fi
 
 stage=$(mktemp -d "$parent/.install.XXXXXX")
 printf 'Cloning Flutter %s from %s…\n' "$request" "$repository"
-git -c advice.detachedHead=false clone --depth 1 --single-branch --branch "$request" \
+git -c advice.detachedHead=false clone --origin origin --depth 1 --single-branch --branch "$request" \
   -- "$repository" "$stage/flutter"
 actual_commit=$(git -C "$stage/flutter" rev-parse HEAD)
 [[ $actual_commit == "$expected_commit" ]] ||
   die "Git tag $request resolved to $actual_commit; expected $expected_commit"
-[[ -x $stage/flutter/bin/flutter && -x $stage/flutter/bin/dart ]] ||
+[[ -f $stage/flutter/bin/flutter && -x $stage/flutter/bin/flutter &&
+   -f $stage/flutter/bin/dart && -x $stage/flutter/bin/dart ]] ||
   die 'checkout does not contain Flutter and Dart executables'
 
 printf 'Initializing Flutter %s for this host…\n' "$request"

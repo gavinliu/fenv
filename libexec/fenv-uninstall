@@ -10,7 +10,7 @@ uninstall_sdk() (
   [[ $version != system ]] || die 'system Flutter is managed outside fenv'
   sdk=$FENV_ROOT/versions/$version
 
-  [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]] || die "Flutter $version is not installed"
+  sdk_has_launchers "$sdk" || die "Flutter $version is not installed"
   if [[ ${FENV_VERSION:-} == "$version" ]]; then
     printf 'fenv: Flutter %s is selected by FENV_VERSION\n' "$version" >&2
   fi
@@ -38,7 +38,7 @@ uninstall_sdk() (
   trap 'exit 143' TERM
   trap 'exit 129' HUP
   acquire_sdk_lock "$sdk"
-  [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]] || die "Flutter $version is not installed"
+  sdk_has_launchers "$sdk" || die "Flutter $version is not installed"
   removal=$(mktemp -d "$FENV_ROOT/versions/.uninstall.XXXXXX")
   mv -- "$sdk" "$removal/sdk"
   rm -rf -- "$removal"

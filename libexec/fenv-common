@@ -106,6 +106,12 @@ system_path() {
   _fenv_path system "$shell_dir" "$shell_brew" "${FENV_ROOT%/}/shims"
 }
 
+# A directory with search permission also passes -x.
+sdk_has_launchers() {
+  [[ -f $1/bin/flutter && -x $1/bin/flutter &&
+     -f $1/bin/dart && -x $1/bin/dart ]]
+}
+
 sdk_prefix() {
   if [[ $version == system ]]; then
     local flutter
@@ -114,7 +120,7 @@ sdk_prefix() {
     return
   fi
   local sdk=$FENV_ROOT/versions/$version
-  [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]] ||
+  sdk_has_launchers "$sdk" ||
     die "Flutter $version is not installed (set by $version_source). Run: fenv install $version"
   printf '%s\n' "$sdk"
 }
