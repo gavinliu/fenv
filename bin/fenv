@@ -25,6 +25,7 @@ Usage: fenv <command>
   install latest        Install the latest locally defined stable release
                         Accepts --source flutter|ohos (default: flutter)
   uninstall [--force] <version>  Remove a managed SDK
+  uninstall --cleanup [--force] <version>  Retry only a pending uninstall
   install --list        List locally defined stable releases and their sources
   install --list-all    Include prereleases in the release list
                         Either list accepts --source flutter|ohos

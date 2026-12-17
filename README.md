@@ -116,6 +116,7 @@ Only `fenv install` checks whether an existing SDK matches the catalog. It repor
 
 - **Missing Flutter or Dart:** Check both executables under `$(fenv root)/versions/<version>/bin`. If the SDK is incomplete, inspect its contents and preserve any local work before moving it aside and running `fenv install <version>`.
 - **Invalid selection:** `fenv versions` warns on stderr and lists installed SDKs on stdout without marking an active version. It returns 0 if the listing succeeds. Fix the reported file or environment variable before using `fenv version`, `fenv which` or `fenv exec`: these commands still fail on an invalid selection.
+- **Uninstall cleanup pending:** Fix the reported permission or I/O error, then run `fenv uninstall --cleanup <version>` (add `--force` in scripts). Reinstalling is allowed: cleanup only removes the detached SDK, not a new installation. A normal uninstall is refused until cleanup succeeds. Never delete other hidden directories by pattern.
 - **Installation lock:** Wait for an active install or uninstall. For a possibly stale lock, first confirm that neither operation is running, then move only the reported lock directory aside and retry. For permission errors, check write access to the indicated directory.
 
 ## Command reference

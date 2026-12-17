@@ -32,7 +32,7 @@ completion_candidates() {
     uninstall|prefix|shell)
       if [[ $# == 0 ]]; then
         case "$subcommand" in
-          uninstall) printf '%s\n' --force ;;
+          uninstall) printf '%s\n' --force --cleanup ;;
           prefix) printf '%s\n' system ;;
           shell) printf '%s\n' system --unset ;;
         esac

@@ -23,7 +23,8 @@ export TMPDIR
 
 result=0
 for suite in smoke.sh path-shims.sh catalog-source.sh sdk-identity.sh \
-             sdk-remote-name.sh sdk-lock.sh broken-sdk.sh sdk-launchers.sh version-write.sh version-diagnostics.sh; do
+             sdk-remote-name.sh sdk-lock.sh uninstall-recovery.sh broken-sdk.sh \
+             sdk-launchers.sh version-write.sh version-diagnostics.sh; do
   printf '\nRunning %s\n' "$suite"
   if ! bash "$tests/$suite"; then
     printf 'FAILED: %s\n' "$suite" >&2
