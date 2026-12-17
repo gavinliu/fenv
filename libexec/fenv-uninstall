@@ -1,7 +1,12 @@
 warn_uninstall_selection() {
-  local version=$1
+  local version=$1 global_version=''
   if [[ ${FENV_VERSION:-} == "$version" ]]; then
     printf 'fenv: Flutter %s is selected by FENV_VERSION\n' "$version" >&2
+  fi
+  # The target is already validated. Invalid text cannot match it, but
+  # failure to read an existing file must still stop before removal.
+  if [[ -f $FENV_ROOT/version ]]; then
+    read_version_into "$FENV_ROOT/version" global_version
   fi
   (
     unset FENV_VERSION
@@ -10,7 +15,7 @@ warn_uninstall_selection() {
       printf 'fenv: Flutter %s is selected by %s\n' "$version" "$version_source" >&2
     fi
   ) || :
-  if [[ -f $FENV_ROOT/version && $(<"$FENV_ROOT/version") == "$version" ]]; then
+  if [[ $global_version == "$version" ]]; then
     printf 'fenv: Flutter %s is selected by %s/version\n' "$version" "$FENV_ROOT" >&2
   fi
 }

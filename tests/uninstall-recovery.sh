@@ -34,6 +34,36 @@ reject() {
 mkdir -p "$HOME" "$versions/.uninstall.legacy/sdk"
 make_sdk "$sdk" old
 make_sdk "$versions/$other" other
+
+# The warning checks the global file even with an overriding selection.
+# A warning must neither bypass confirmation nor rewrite the selection.
+for selected in "$version" "$other"; do
+  for ending in $'\n' $'\r\n'; do
+    printf '%s%s' "$selected" "$ending" > original
+    cp original "$FENV_ROOT/version"
+    [[ $(fenv global) == "$selected" ]]
+    FENV_VERSION=system reject 'requires confirmation' "$selected"
+    grep -Fxq "fenv: Flutter $selected is selected by $FENV_ROOT/version" err
+    cmp original "$FENV_ROOT/version"
+    [[ -x $versions/$selected/bin/flutter && ! -e $versions/.$selected.lock ]]
+  done
+done
+for selected in "$other" system invalid; do
+  printf '%s\r\n' "$selected" > "$FENV_ROOT/version"
+  reject 'requires confirmation' "$version"
+  if grep -Fq "is selected by $FENV_ROOT/version" err; then exit 1; fi
+done
+
+# Do not turn an unreadable regular file into permission to remove the SDK,
+# even with --force and a valid project override.
+printf '%s\r\n' "$version" > "$FENV_ROOT/version"
+fenv local "$other"
+chmod 000 "$FENV_ROOT/version"
+if [[ ! -r $FENV_ROOT/version ]]; then
+  reject "cannot read version file: $FENV_ROOT/version" --force "$version"
+  [[ -x $sdk/bin/flutter && -x $sdk/bin/dart && ! -e $pending ]]
+fi
+chmod 600 "$FENV_ROOT/version"
 fenv global "$version"
 fenv local "$version"
 touch "$sdk/bin/cache/partial.bin"

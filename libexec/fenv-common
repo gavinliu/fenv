@@ -41,11 +41,18 @@ version_file_present() {
   return 1
 }
 
+# Read and normalize once, apart from validating a selection. Store in
+# the caller's variable so a read failure cannot be mistaken for a mismatch.
+read_version_into() {
+  local raw
+  [[ -f $1 && -r $1 ]] || die "cannot read version file: $1"
+  raw=$(<"$1") || die "cannot read version file: $1"
+  printf -v "$2" '%s' "${raw%$'\r'}"
+}
+
 read_version() {
   local value
-  [[ -f $1 && -r $1 ]] || die "cannot read version file: $1"
-  value=$(<"$1") || die "cannot read version file: $1"
-  value=${value%$'\r'}
+  read_version_into "$1" value
   validate_version "$value" "$1"
   printf '%s\n' "$value"
 }
