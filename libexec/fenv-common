@@ -139,10 +139,11 @@ system_path() {
   _fenv_path system "$shell_dir" "$shell_brew" "${FENV_ROOT%/}/shims"
 }
 
-# A directory with search permission also passes -x.
+# Directories and empty files can both pass -x. Follow launcher links
+# without requiring a Git checkout for manually unpacked SDKs.
 sdk_has_launchers() {
-  [[ -f $1/bin/flutter && -x $1/bin/flutter &&
-     -f $1/bin/dart && -x $1/bin/dart ]]
+  [[ -f $1/bin/flutter && -x $1/bin/flutter && -s $1/bin/flutter &&
+     -f $1/bin/dart && -x $1/bin/dart && -s $1/bin/dart ]]
 }
 
 # Inventory is local: system is a selector, not a managed directory.
@@ -188,13 +189,21 @@ sdk_prefix() {
   printf '%s\n' "$sdk"
 }
 
+# Check the PATH winner only. A system SDK need not ship both launchers.
+check_system_launcher() {
+  [[ -s $1 ]] || die "empty launcher on PATH: $1"
+}
+
 sdk_executable() {
   case "$1" in
     flutter|dart) ;;
     *) die "unsupported shim command: $1" ;;
   esac
   if [[ $version == system ]]; then
-    PATH=$(system_path) type -P "$1" || die "$1 was not found on PATH"
+    local launcher
+    launcher=$(PATH=$(system_path) type -P "$1") || die "$1 was not found on PATH"
+    check_system_launcher "$launcher"
+    printf '%s\n' "$launcher"
   else
     local sdk
     sdk=$(sdk_prefix)

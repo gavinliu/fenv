@@ -86,7 +86,7 @@ sdk_install_launchers() {
   local sdk=$1 tool
   [[ ! -L $sdk/bin ]] || return 1
   for tool in flutter dart; do
-    [[ -f $sdk/bin/$tool && -x $sdk/bin/$tool ]] || return 1
+    [[ -f $sdk/bin/$tool && -x $sdk/bin/$tool && -s $sdk/bin/$tool ]] || return 1
     if [[ -L $sdk/bin/$tool ]]; then
       sdk_checkout_link "$sdk" "$tool" || return 1
     fi
@@ -126,5 +126,5 @@ verify_cached_sdk() (
   fi
   [[ -z $reason ]] || reject_cache "$reason"
   sdk_install_launchers "$sdk" ||
-    reject_cache 'expected regular SDK executables or tracked relative links inside the SDK'
+    reject_cache 'expected nonempty regular SDK executables or tracked relative links to them inside the SDK'
 )

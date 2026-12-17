@@ -113,7 +113,7 @@ actual_commit=$(git -C "$stage/flutter" rev-parse HEAD)
 [[ $actual_commit == "$expected_commit" ]] ||
   die "Git tag $request resolved to $actual_commit; expected $expected_commit"
 sdk_install_launchers "$stage/flutter" ||
-  die 'checkout does not contain Flutter and Dart executables (expected regular files or tracked relative links inside the SDK)'
+  die 'checkout does not contain Flutter and Dart executables (expected nonempty regular files or tracked relative links to them inside the SDK)'
 
 printf 'Initializing Flutter %s for this host…\n' "$request"
 (

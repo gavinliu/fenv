@@ -165,6 +165,10 @@ HELP
     if [[ $version == system ]]; then
       export PATH
       PATH=$(system_path)
+      # Leave unrelated commands and missing-command exit codes to exec.
+      if [[ $1 == flutter || $1 == dart ]] && launcher=$(type -P "$1"); then
+        check_system_launcher "$launcher"
+      fi
     else
       prefix=$(sdk_prefix)
       export PATH="$prefix/bin:$PATH"
