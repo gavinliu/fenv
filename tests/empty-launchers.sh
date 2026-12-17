@@ -94,17 +94,30 @@ for layout in file link; do
 done
 
 # Some Bash versions return a non-executable PATH entry from type -P.
-# Keep exec's native error codes, even on hosts with another SDK on PATH.
+# Compare with the same shell's native exec; permission failures do not
+# have the same exit status on all supported Bash versions.
 mkdir isolated
 for cmd in bash dirname; do ln -s "$(command -v "$cmd")" "isolated/$cmd"; done
+cat > native-exec <<'BASH'
+#!/usr/bin/env bash
+set -e
+exec "$@"
+BASH
+chmod +x native-exec
 for tool in flutter dart; do
   : > "isolated/$tool"
   chmod 644 "isolated/$tool"
-  for expected in 126 127; do
-    status=0
-    PATH="$temp/isolated" FENV_VERSION=system "$repo/bin/fenv" exec "$tool" >out 2>err || status=$?
-    [[ $status == "$expected" && ! -s out ]] || { cat err >&2; exit 1; }
-    if [[ $expected == 126 ]]; then unlink "isolated/$tool"; fi
+  for reason in 'Permission denied' 'not found'; do
+    native=0 status=0
+    LC_ALL=C PATH="$temp/isolated" ./native-exec "$tool" >native-out 2>native-err || native=$?
+    LC_ALL=C PATH="$temp/isolated" FENV_VERSION=system "$repo/bin/fenv" exec "$tool" >out 2>err || status=$?
+    [[ $native != 0 && $status == "$native" && ! -s native-out && ! -s out ]] &&
+      grep -Fq "$reason" native-err && grep -Fq "$reason" err || {
+        printf '%s: expected native status %s, got %s\n' "$tool" "$native" "$status" >&2
+        cat native-err err >&2
+        exit 1
+      }
+    if [[ $reason == 'Permission denied' ]]; then unlink "isolated/$tool"; fi
   done
 done
 printf 'Empty launcher checks passed\n'
