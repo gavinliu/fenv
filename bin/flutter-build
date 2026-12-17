@@ -16,6 +16,11 @@ case "$request" in
     printf 'Usage: flutter-build <version> <destination>\n       flutter-build <--list|--list-all> [--source flutter|ohos]\n'
     exit 0
     ;;
+  --complete-install)
+    [[ $# == 1 ]] || die 'usage: flutter-build --complete-install'
+    catalog_records --list-all | LC_ALL=C awk -F '\t' '$4 == "" { print $1 }' | LC_ALL=C sort -V
+    exit 0
+    ;;
   --list|--list-all)
     if [[ $# == 3 && $2 == --source ]]; then
       set -- "$request" "$3"
@@ -28,6 +33,7 @@ case "$request" in
       LC_ALL=C awk -F '\t' -v aligned="$aligned" '
         $2 == "https://github.com/flutter/flutter.git" { $2 = "Flutter" }
         $2 == "https://gitcode.com/CPF-Flutter/flutter_flutter.git" { $2 = "CPF-Flutter" }
+        aligned && $4 == "no-dart" { $2 = $2 "  [not installable: no bin/dart]" }
         !aligned { print $1 "\t" $2; next }
         {
           versions[NR] = $1
@@ -64,7 +70,10 @@ case "$request" in
     ;;
 esac
 
-IFS=$'\t' read -r request repository expected_commit <<< "$definition"
+IFS=$'\t' read -r request repository expected_commit limitation <<< "$definition"
+if [[ $limitation == no-dart ]]; then
+  die "Flutter $request has no bin/dart. Choose a release with both launchers, or use an external SDK on PATH with FENV_VERSION=system."
+fi
 case "$sdk" in
   /*) ;;
   *) sdk=$PWD/$sdk ;;

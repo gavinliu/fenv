@@ -84,6 +84,8 @@ fenv install latest --source ohos
 
 The lists read the bundled catalog offline. `--list` shows stable releases and `--list-all` includes prereleases. The output is sorted by version and shows the source in the second column. Piped or redirected output uses tabs between the columns.
 
+A catalog entry records a Git tag, not a guarantee that the SDK can be installed. Some early Flutter releases lack `bin/dart` (including 1.17.5). The terminal marks these releases, and `fenv install` skips them in completion and rejects them before cloning. Piped lists still include them in the same two-column format. For an older SDK already on `PATH`, use `FENV_VERSION=system fenv exec flutter --version`. The bundled 1.20.0 tag has both launchers.
+
 `latest` resolves to the newest stable upstream Flutter version in the local catalog by default. Add `--source ohos` for CPF-Flutter. `fenv local latest` and `fenv global latest` accept the same source option and save the resolved version number.
 
 ### Use Flutter for OpenHarmony
@@ -153,3 +155,5 @@ tools/update-definitions /tmp/flutter-tags.txt /tmp/flutter-ohos-tags.txt
 ```
 
 Each tab-separated row contains a unique tag, an HTTPS or local `file:///` repository URL and a 40-character lowercase Git commit SHA. Set `FLUTTER_BUILD_DEFINITIONS` to use a directory containing a custom `versions.tsv`. Automatic refreshes only add tags: a missing tag, changed source or commit, or ambiguous tag stops the update for review and leaves the previous catalog intact.
+
+`share/flutter-build/no-dart.tsv` contains only verified upstream rows without `bin/dart`. Match the tag, repository and commit exactly. Check `git ls-tree <commit> -- bin/flutter bin/dart` before adding a row; never infer compatibility from the version number.

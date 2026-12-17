@@ -84,6 +84,8 @@ fenv install latest --source ohos
 
 列表离线读取随工具分发的版本目录。`--list` 显示稳定版，`--list-all` 同时显示预发布版。列表按版本号排序，第二列显示来源。接管道或重定向时，两列用 Tab 分隔。
 
+目录记录的是 Git 标签，不保证每个版本都能安装。例如 Flutter 1.17.5 没有 `bin/dart`。终端列表会标出这些旧版，`fenv install` 不再补全它们，手动指定时会在克隆前说明原因。接管道时仍保留全部记录和原来的两列格式。如果旧 SDK 已在 `PATH` 上，可用 `FENV_VERSION=system fenv exec flutter --version`。目录中的 1.20.0 已有两个启动脚本。
+
 `latest` 默认选择本地目录中的 Flutter 官方最新稳定版，使用 `--source ohos` 可切换到 CPF-Flutter。`fenv local latest` 和 `fenv global latest` 接受相同的来源参数，并写入解析出的具体版本号。
 
 ### 使用鸿蒙 Flutter
@@ -153,3 +155,5 @@ tools/update-definitions /tmp/flutter-tags.txt /tmp/flutter-ohos-tags.txt
 ```
 
 每行用 Tab 分隔，依次是唯一标签、HTTPS 或本地 `file:///` 仓库地址、40 位小写 Git 提交 SHA。用 `FLUTTER_BUILD_DEFINITIONS` 可以指定存放自定义 `versions.tsv` 的目录。自动更新只新增标签。遇到标签缺失、来源或提交变更、标签重名时，工具会停止更新，保留原表供人工核对。
+
+`share/flutter-build/no-dart.tsv` 只记录已核实缺少 `bin/dart` 的官方条目，按标签、仓库地址和提交精确匹配。新增前请用 `git ls-tree <commit> -- bin/flutter bin/dart` 核对，不要按版本号推断。

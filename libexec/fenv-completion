@@ -16,7 +16,7 @@ completion_candidates() {
     install)
       case "${1-}" in
         '') printf '%s\n' latest --list --list-all
-            "$fenv_dir/bin/flutter-build" --list-all | cut -f 1 ;;
+            "$fenv_dir/bin/flutter-build" --complete-install ;;
         latest|--list|--list-all) [[ $# != 1 ]] || printf '%s\n' --source ;;
       esac
       ;;
