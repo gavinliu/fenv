@@ -41,7 +41,7 @@ Usage: fenv <command>
   version               Show the selected version and its source
   versions              List installed SDKs
   root                  Print the fenv data directory
-  prefix [version]      Print a managed SDK directory
+  prefix [version]      Print the selected SDK directory
   which <flutter|dart>  Print the executable that would run
   exec <command> [...]  Run a command with the selected SDK on PATH
   init [bash|zsh]        Print shell initialization code

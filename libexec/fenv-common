@@ -134,11 +134,36 @@ sdk_has_launchers() {
      -f $1/bin/dart && -x $1/bin/dart ]]
 }
 
+# Follow the actual PATH entry without running it. Resolve directories
+# physically before following a relative link (including ".."). Remember
+# the SDK boundary in case bin/flutter itself links to an internal tool.
+system_sdk_prefix() (
+  local path=$1 dir root='' target hops=0
+  while :; do
+    [[ $path == /* ]] || path=$PWD/$path
+    dir=${path%/*}
+    cd -P -- "${dir:-/}" || return 1
+    path=${PWD%/}/${path##*/}
+    if [[ $path == */bin/flutter && -f ../packages/flutter/pubspec.yaml ]]; then
+      root=${path%/bin/flutter}
+    fi
+    [[ -L $path ]] || break
+    (( ++hops <= 40 )) || return 1
+    target=$(command -p readlink -n "$path" && printf .) || return 1
+    path=${target%.}
+  done
+  # Older system SDKs (e.g. 1.17.5) did not ship a bin/dart wrapper.
+  [[ -n $root && $path == "$root/"* && -f $path && -x $path &&
+     $path -ef $root/bin/flutter ]] || return 1
+  printf '%s\n' "$root"
+)
+
 sdk_prefix() {
   if [[ $version == system ]]; then
     local flutter
-    flutter=$(sdk_executable flutter)
-    printf '%s\n' "${flutter%/bin/flutter}"
+    flutter=$(sdk_executable flutter) || return 1
+    system_sdk_prefix "$flutter" ||
+      die "cannot identify a Flutter SDK from $flutter; add the SDK's bin directory to PATH or use 'fenv which flutter' for the command"
     return
   fi
   local sdk=$FENV_ROOT/versions/$version
