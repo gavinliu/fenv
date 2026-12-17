@@ -17,7 +17,7 @@ for shell in bash zsh; do
 done
 
 # Keep Git fixtures offline. Use physical temp paths on macOS as well as Linux.
-export GIT_ALLOW_PROTOCOL=file
+source "$tests/lib/git-fixture-env.sh"
 TMPDIR=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
 export TMPDIR
 
