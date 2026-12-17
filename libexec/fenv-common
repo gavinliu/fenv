@@ -22,6 +22,14 @@ validate_version() {
 version_file_present() {
   local dir=${1%/*}
   [[ -e $1 || -L $1 ]] && return 0
+  # Confirm a miss with a single no-follow lookup (the default on BSD and
+  # GNU stat). An atomic replacement of a dangling link by a regular file
+  # can otherwise make the two checks above both miss an occupied path.
+  if command stat "$1" >/dev/null 2>&1; then
+    return 0
+  elif [[ $? != 1 ]]; then
+    die "cannot check version file: $1"
+  fi
   while [[ -n $dir && ! -e $dir && ! -L $dir ]]; do
     dir=${dir%/*}
   done

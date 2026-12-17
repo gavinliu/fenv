@@ -111,6 +111,20 @@ done
 
 # Missing files allow fallback. Valid symlinks, including CRLF, still work.
 [[ $("$repo/bin/fenv" version) == 'system (set by default)' ]]
+[[ $(FENV_ROOT="$temp/new/root" "$repo/bin/fenv" version) == 'system (set by default)' ]]
+ln -s missing "$temp/broken-root"
+if FENV_ROOT="$temp/broken-root" "$repo/bin/fenv" version 2> "$temp/error"; then exit 1; fi
+grep -Fq "$temp/broken-root/version" "$temp/error"
+
+# If the no-follow lookup itself cannot run, do not treat it as a miss.
+mkdir "$temp/unavailable-stat"
+printf '#!/bin/sh\nexit 126\n' > "$temp/unavailable-stat/stat"
+chmod +x "$temp/unavailable-stat/stat"
+if PATH="$temp/unavailable-stat:$PATH" "$repo/bin/fenv" version 2> "$temp/error"; then exit 1; fi
+grep -Fq "cannot check version file: $PWD/.flutter-version" "$temp/error"
+forced=$(PATH="$temp/unavailable-stat:$PATH" FENV_VERSION="$one" "$repo/bin/fenv" version)
+[[ $forced == "$one (set by FENV_VERSION)" ]]
+
 printf '%s\r\n' "$two" > "$temp/selection"
 ln -s ../selection "$project"
 [[ $("$repo/bin/fenv" version) == "$two (set by $project)" ]]
