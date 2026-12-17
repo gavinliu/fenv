@@ -109,6 +109,53 @@ for file in "$project" "$global"; do
   done
 done
 
+# A NUL is not whitespace. Bash command substitution used to silently join
+# the two halves into an installed tag, or discard a NUL after a newline.
+printf '%s\n' "$two" > "$temp/.flutter-version"
+printf '3.2\0009.3\n' > "$project"
+cp "$project" "$temp/original"
+check_invalid_selection "$project" 'NUL byte'
+(cd .. && diagnostic='NUL byte' check_invalid "$project" local)
+cmp "$project" "$temp/original"
+[[ $(FENV_VERSION="$two" "$repo/bin/fenv" which flutter) == "$FENV_ROOT/versions/$two/bin/flutter" ]]
+for shell in bash zsh; do
+  command -v "$shell" >/dev/null || continue
+  PATH="$repo/bin:$PATH" "$shell" -f -s -- "$shell" "$project" <<'CHECK'
+set -eu
+setup=$(fenv init "$1") || exit 1
+eval "$setup" || exit 1
+for tool in flutter dart; do
+  [[ $(command -v "$tool") == "$FENV_ROOT/shims/$tool" ]] || exit 1
+  rc=0
+  "$tool" >out 2>err || rc=$?
+  [[ $rc == 1 && ! -s out ]] || exit 1
+  grep -Fq "invalid Flutter version in $2: NUL byte" err
+done
+CHECK
+done
+
+# Only a consulted file matters. A closer file, explicit selection, or
+# explicit SDK argument still works. Replacing the file repairs it at once.
+for ending in '' $'\n' $'\r\n' $'\n\n'; do
+  printf '%s%s' "$two" "$ending" > replacement
+  mv replacement .flutter-version
+  [[ $("$repo/bin/fenv" local) == "$two" ]]
+  [[ $("$repo/bin/fenv" prefix) == "$FENV_ROOT/versions/$two" ]]
+done
+for content in " $two" "$two " "$one"$'\n'"$two"; do
+  printf '%s\n' "$content" > .flutter-version
+  diagnostic='invalid Flutter version' check_invalid "$PWD/.flutter-version" version
+done
+rm .flutter-version "$project" "$temp/.flutter-version"
+printf '%s\n\000' "$one" > "$global"
+check_invalid_selection "$global" 'NUL byte'
+diagnostic='NUL byte' check_invalid "$global" global
+printf '\000system\r\n' > "$global"
+diagnostic='NUL byte' check_invalid "$global" version
+printf '%s\r\n' "$two" > "$project"
+[[ $("$repo/bin/fenv" prefix) == "$FENV_ROOT/versions/$two" ]]
+rm "$project" "$global"
+
 # Missing files allow fallback. Valid symlinks, including CRLF, still work.
 [[ $("$repo/bin/fenv" version) == 'system (set by default)' ]]
 [[ $(FENV_ROOT="$temp/new/root" "$repo/bin/fenv" version) == 'system (set by default)' ]]

@@ -114,6 +114,8 @@ flutter --version
 
 只有版本文件不存在时，才会继续查找下一级配置。遇到目录、失效的符号链接或不可读的文件，fenv 会停止选择并提示路径。指向可读版本文件的符号链接可以正常使用。
 
+版本文件应为纯文本。遇到 NUL（空字节）时，fenv 会停止选版，不会把前后两段拼成另一个版本号。普通卸载即使用了 `--force` 或设置了终端覆盖，也会检查最近的项目版本文件和全局版本文件，以便提醒你哪些配置仍在使用该 SDK。任一文件含 NUL 都会中止卸载。可在对应目录运行 `fenv local <版本>`，或用 `fenv global <版本>` 重写全局配置。`--cleanup` 只清理已卸载的残留，不读取这两份配置。
+
 `fenv prefix system` 会沿软链接查找 SDK 的实际目录，不会执行 Flutter。它根据可执行的 `bin/flutter` 和 `packages/flutter/pubspec.yaml` 识别目录，不验证 SDK 来源，也不要求旧版 SDK 提供 `bin/dart`。如果无法从包装脚本或自定义布局中确定 SDK 目录，`prefix` 会报错，不会猜测 IDE 路径。选择 `system` 时，`fenv which flutter` 和 `fenv exec flutter` 仍按 `PATH` 查找命令。
 
 `fenv install` 将安装交给 `flutter-build`。它克隆本地目录记录的 Git 标签，校验提交，再由 Flutter 下载适合主机的二进制产物。初始化成功后，SDK 才会移入 `$(fenv root)/versions`。

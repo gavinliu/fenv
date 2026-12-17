@@ -114,6 +114,8 @@ Upstream and OpenHarmony SDKs can coexist. Use the full tag in `.flutter-version
 
 Only a missing version file allows fallback. A directory, a broken link or an unreadable file stops selection and reports the path. Symlinks to readable version files are supported.
 
+Version files are plain text. A NUL byte stops selection rather than joining the surrounding text into a different version. A normal uninstall (even with `--force`) also stops if the nearest project file or the global setting contains a NUL: it checks both for warnings even with a shell override. Rewrite the affected file with `fenv local <version>` in its directory or `fenv global <version>`. Pending `--cleanup` does not read these settings.
+
 `fenv prefix system` follows symlinks without running Flutter. It recognizes an SDK by its executable `bin/flutter` and `packages/flutter/pubspec.yaml`, not by its origin. Older SDKs need not have `bin/dart`. If a wrapper or custom layout hides the SDK directory, `prefix` fails rather than guessing an IDE path. With `system` selected, `fenv which flutter` and `fenv exec flutter` still use the command on `PATH`.
 
 `fenv install` delegates to `flutter-build`. It clones the tag recorded in the local catalog, verifies the expected commit, and lets Flutter download the binaries for the host. It moves the SDK into `$(fenv root)/versions` after initialization succeeds.

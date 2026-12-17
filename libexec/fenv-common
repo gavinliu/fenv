@@ -41,18 +41,30 @@ version_file_present() {
   return 1
 }
 
-# Read and normalize once, apart from validating a selection. Store in
-# the caller's variable so a read failure cannot be mistaken for a mismatch.
+# Parse a single snapshot. Bash drops NULs in command substitution, so
+# catch that delimiter before returning any bytes. read alone cannot tell
+# EOF from an I/O failure; pipefail propagates the file reader's status.
 read_version_into() {
   local raw
-  [[ -f $1 && -r $1 ]] || die "cannot read version file: $1"
-  raw=$(<"$1") || die "cannot read version file: $1"
-  printf -v "$2" '%s' "${raw%$'\r'}"
+  if [[ -f $1 && -r $1 ]] && raw=$(
+    set -o pipefail
+    command -p cat < "$1" | {
+      if LC_ALL=C IFS= read -r -d '' raw; then exit 2; fi
+      printf '%s' "$raw"
+    }
+  ); then
+    printf -v "$2" '%s' "${raw%$'\r'}"
+  elif [[ $? == 2 ]]; then
+    die "invalid Flutter version in $1: NUL byte"
+  else
+    printf 'fenv: cannot read version file: %s\n' "$1" >&2
+    return 1
+  fi
 }
 
 read_version() {
   local value
-  read_version_into "$1" value
+  read_version_into "$1" value || return 1
   validate_version "$value" "$1"
   printf '%s\n' "$value"
 }
@@ -68,30 +80,32 @@ write_version() (
   mv -f -- "$temp" "$file"
 )
 
+find_version_file() {
+  local dir=$PWD file
+  while :; do
+    file=${dir%/}/.flutter-version
+    if version_file_present "$file"; then
+      version_source=$file
+      return 0
+    fi
+    [[ $dir != / ]] || break
+    dir=${dir%/*}
+    dir=${dir:-/}
+  done
+  version_file_present "$FENV_ROOT/version" || return 1
+  version_source=$FENV_ROOT/version
+}
+
 resolve_version() {
   if [[ -n ${FENV_VERSION:-} ]]; then
     version=$FENV_VERSION
     version_source=FENV_VERSION
+  elif find_version_file; then
+    version=$(read_version "$version_source") || return 1
+    return
   else
-    local dir=$PWD file
-    while :; do
-      file=${dir%/}/.flutter-version
-      if version_file_present "$file"; then
-        version=$(read_version "$file") || return 1
-        version_source=$file
-        return
-      fi
-      [[ $dir != / ]] || break
-      dir=${dir%/*}
-      dir=${dir:-/}
-    done
-    if version_file_present "$FENV_ROOT/version"; then
-      version_source=$FENV_ROOT/version
-      version=$(read_version "$version_source") || return 1
-    else
-      version=system
-      version_source='default'
-    fi
+    version=system
+    version_source='default'
   fi
   validate_version "$version" "$version_source"
 }

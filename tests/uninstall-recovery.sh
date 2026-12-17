@@ -54,6 +54,24 @@ for selected in "$other" system invalid; do
   if grep -Fq "is selected by $FENV_ROOT/version" err; then exit 1; fi
 done
 
+# Refuse ambiguous binary selections before detaching anything. Uninstall
+# checks the global setting and nearest project even with a shell override.
+printf '3.2\0009.3\n' > damaged
+for file in "$FENV_ROOT/version" "$PWD/.flutter-version"; do
+  fenv global "$other"
+  fenv local "$other"
+  cp damaged "$file"
+  FENV_VERSION=system reject "invalid Flutter version in $file: NUL byte" --force "$version"
+  cmp damaged "$file"
+  [[ -x $sdk/bin/flutter && -x $sdk/bin/dart && ! -e $pending ]]
+done
+# Ordinary nonmatching text stays advisory, and a nearer project wins.
+mkdir nested
+(cd nested && fenv local "$other" && reject 'requires confirmation' "$version")
+if grep -Fq 'NUL byte' nested/err; then exit 1; fi
+printf 'invalid\n' > .flutter-version
+reject 'requires confirmation' "$version"
+
 # Do not turn an unreadable regular file into permission to remove the SDK,
 # even with --force and a valid project override.
 printf '%s\r\n' "$version" > "$FENV_ROOT/version"
@@ -108,7 +126,10 @@ MOCK
 chmod +x tools/rm
 PATH="$temp/tools:$PATH" reject 'cleanup pending' -f "$version"
 [[ $(<"$HOME/attempts") == called && ! -e $sdk && -e $pending/sdk/bin/dart ]]
+cp damaged "$FENV_ROOT/version"
 fenv uninstall --cleanup -f "$version"
+cmp damaged "$FENV_ROOT/version"
+fenv global "$version"
 [[ ! -e $pending && ! -e $sdk ]]
 make_sdk "$sdk" final
 
