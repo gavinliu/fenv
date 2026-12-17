@@ -40,7 +40,7 @@ completion_candidates() {
         return
       fi
       for sdk in "$FENV_ROOT"/versions/*; do
-        sdk_has_launchers "$sdk" || continue
+        is_installed_sdk "$sdk" || continue
         printf '%s\n' "${sdk##*/}"
       done
       ;;

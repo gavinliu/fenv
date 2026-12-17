@@ -134,7 +134,7 @@ HELP
         die "cannot list installed SDKs: $versions_dir"
     fi
     for sdk in "$versions_dir"/*; do
-      sdk_has_launchers "$sdk" || continue
+      is_installed_sdk "$sdk" || continue
       name=${sdk##*/}
       if [[ $name == "$version" ]]; then
         printf '* %s\n' "$name"
