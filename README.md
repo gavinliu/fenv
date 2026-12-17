@@ -23,14 +23,16 @@ Add the initialization command to your shell configuration **after** other tools
 **zsh**
 
 ```zsh
-eval "$(fenv init zsh)"
+fenv_init_script="$(fenv init zsh)" && eval "$fenv_init_script" && unset fenv_init_script
 ```
 
 **Bash**
 
 ```bash
-eval "$(fenv init bash)"
+fenv_init_script="$(fenv init bash)" && eval "$fenv_init_script" && unset fenv_init_script
 ```
+
+Capture the output first: if fenv cannot create its shims, evaluating empty output directly would report success. The commands above leave the existing `PATH` alone on that failure. In a build script, append `|| exit $?` to the whole command to stop before using a different SDK. Do not put `exit` in your interactive shell configuration.
 
 Open a new terminal. `fenv --version` checks the manager only. After pinning an SDK, check both commands as shown below.
 
@@ -46,7 +48,9 @@ brew upgrade gavinliu/tap/fenv
 A terminal opened before the upgrade may still use the previous Homebrew version directory. Open a fresh terminal or run the new entry point once (replace `zsh` with `bash` for Bash):
 
 ```sh
-eval "$("$(brew --prefix)/bin/fenv" init zsh)"
+fenv_brew_prefix="$(brew --prefix)" &&
+  fenv_init_script="$("$fenv_brew_prefix/bin/fenv" init zsh)" &&
+  eval "$fenv_init_script" && unset fenv_init_script fenv_brew_prefix
 ```
 
 When Homebrew's `opt/fenv` link points to this installation, initialization uses that stable path for future upgrades. Otherwise, repeat the step after upgrading.
@@ -101,7 +105,7 @@ Upstream and OpenHarmony SDKs can coexist. Use the full tag in `.flutter-version
 
 ## How it works
 
-`fenv init` creates or updates the `flutter` and `dart` shims in `$(fenv root)/shims` and prepends that directory to `PATH`. Each invocation of `flutter` or `dart` resolves the active SDK and runs its executable. Version selection follows this order:
+`fenv init` creates or updates the `flutter` and `dart` shims in `$(fenv root)/shims` and prints shell code. Evaluating that code prepends the shim directory to `PATH`. Each invocation of `flutter` or `dart` resolves the active SDK and runs its executable. Version selection follows this order:
 
 1. `FENV_VERSION`, which can be set with `fenv shell`.
 2. The nearest `.flutter-version` found in the current directory or its parents.

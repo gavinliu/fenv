@@ -23,14 +23,16 @@ SDK 和用户配置默认存放在 `~/.fenv`。如果自定义 `FENV_ROOT`，请
 **zsh**
 
 ```zsh
-eval "$(fenv init zsh)"
+fenv_init_script="$(fenv init zsh)" && eval "$fenv_init_script" && unset fenv_init_script
 ```
 
 **Bash**
 
 ```bash
-eval "$(fenv init bash)"
+fenv_init_script="$(fenv init bash)" && eval "$fenv_init_script" && unset fenv_init_script
 ```
+
+先保存输出，初始化成功后再执行。否则，fenv 无法创建 shim 时，直接执行空输出也会显示成功。初始化失败时，上面的写法会返回错误并保留原来的 `PATH`。构建脚本中，请在整条命令末尾加上 `|| exit $?`，避免失败后继续使用其他 SDK。交互式 Shell 配置中不要加 `exit`。
 
 打开新终端。`fenv --version` 只能确认管理器的版本。锁定 SDK 后，还要按下方示例核对两个命令的实际路径。
 
@@ -46,7 +48,9 @@ brew upgrade gavinliu/tap/fenv
 旧终端可能还指向 Homebrew 的旧版本目录。请打开新终端，或通过新版入口重新初始化一次（Bash 用户将 `zsh` 换成 `bash`）：
 
 ```sh
-eval "$("$(brew --prefix)/bin/fenv" init zsh)"
+fenv_brew_prefix="$(brew --prefix)" &&
+  fenv_init_script="$("$fenv_brew_prefix/bin/fenv" init zsh)" &&
+  eval "$fenv_init_script" && unset fenv_init_script fenv_brew_prefix
 ```
 
 如果 Homebrew 的 `opt/fenv` 链接指向这份安装，初始化就会使用这个稳定路径，后续可自动跟随升级。否则，升级后需要重新初始化。
@@ -101,7 +105,7 @@ flutter --version
 
 ## 工作原理
 
-`fenv init` 在 `$(fenv root)/shims` 下创建或更新 `flutter` 和 `dart`，并将该目录放在 `PATH` 首位。每次运行 `flutter` 或 `dart`，shim 都会解析当前版本并执行对应 SDK 中的命令。版本按以下优先级选择：
+`fenv init` 在 `$(fenv root)/shims` 下创建或更新 `flutter` 和 `dart`，并输出 Shell 代码。执行这段代码后，shim 目录才会排到 `PATH` 首位。每次运行 `flutter` 或 `dart`，shim 都会解析当前版本并执行对应 SDK 中的命令。版本按以下优先级选择：
 
 1. `FENV_VERSION` 环境变量，可用 `fenv shell` 设置。
 2. 从当前目录向上找到的最近一份 `.flutter-version`。

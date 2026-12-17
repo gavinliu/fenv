@@ -57,7 +57,8 @@ jobs:
           set -euo pipefail
           export FENV_ROOT="$RUNNER_TEMP/fenv"
 
-          eval "$("$GITHUB_WORKSPACE/bin/fenv" init bash)"
+          fenv_init_script="$("$GITHUB_WORKSPACE/bin/fenv" init bash)" || exit $?
+          eval "$fenv_init_script" || exit $?
           fenv_version=$(fenv --version)
           printf '%s\n' "$fenv_version"
           [[ "$fenv_version" == "fenv $(cat libexec/fenv-version)" ]]

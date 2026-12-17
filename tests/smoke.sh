@@ -147,7 +147,8 @@ CATALOG
 [[ ! -e $SETUPS ]]
 rm "$temp/tools/git"
 
-eval "$(fenv init bash)"
+fenv_init_script="$(fenv init bash)" || exit $?
+eval "$fenv_init_script" || exit $?
 [[ $(flutter) == system-flutter ]]
 fenv global "$upstream"
 cd "$temp/project"
@@ -192,7 +193,8 @@ grep -q 'unavailable in the local definitions' "$temp/error"
 if command -v zsh >/dev/null; then
   export ohos upstream
   zsh -fc '
-    eval "$(fenv init zsh)"
+    fenv_init_script="$(fenv init zsh)" || exit $?
+    eval "$fenv_init_script" || exit $?
     [[ $(dart --version) == "$FENV_ROOT/versions/$ohos/bin/dart:--version" ]] || exit 1
     fenv shell "$upstream" && [[ $(fenv shell) == "$upstream" ]] || exit 1
     fenv shell --unset && [[ -z ${FENV_VERSION-} ]] || exit 1
