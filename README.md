@@ -110,7 +110,9 @@ Only a missing version file allows fallback. A directory, a broken link or an un
 
 `fenv install` delegates to `flutter-build`. It clones the tag recorded in the local catalog, verifies the expected commit, and lets Flutter download the binaries for the host. It moves the SDK into `$(fenv root)/versions` after initialization succeeds.
 
-Only `fenv install` checks whether an existing SDK matches the catalog. It reports a different Git commit separately from an unverifiable source and never replaces the existing SDK. This check does not detect uncommitted edits. You can still select and run a manually unpacked SDK, a symlink or a mirror checkout if both launchers work.
+At installation and reuse, both launchers must be regular executable files or relative links shipped in the Git checkout that resolve to such files without leaving the SDK. The `bin` directory itself must not be a link.
+
+Only `fenv install` checks whether an existing SDK matches the catalog. It reports a different Git commit separately from an unverifiable source and never replaces the existing SDK. This is not a general check for uncommitted edits. You can still select and run a manually unpacked SDK, a symlink or a mirror checkout if both launchers work.
 
 ### Troubleshooting
 

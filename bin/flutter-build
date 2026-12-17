@@ -86,8 +86,8 @@ trap 'exit 129' HUP
 
 mkdir -p -- "${parent:-/}"
 acquire_sdk_lock "$sdk"
+source "$build_dir/libexec/fenv-sdk-identity"
 if [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]]; then
-  source "$build_dir/libexec/fenv-sdk-identity"
   verify_cached_sdk "$sdk" "$request" "$repository" "$expected_commit"
   printf 'Flutter %s is already installed\n' "$request"
   exit 0
@@ -101,15 +101,16 @@ git -c advice.detachedHead=false clone --origin origin --depth 1 --single-branch
 actual_commit=$(git -C "$stage/flutter" rev-parse HEAD)
 [[ $actual_commit == "$expected_commit" ]] ||
   die "Git tag $request resolved to $actual_commit; expected $expected_commit"
-[[ -f $stage/flutter/bin/flutter && -x $stage/flutter/bin/flutter &&
-   -f $stage/flutter/bin/dart && -x $stage/flutter/bin/dart ]] ||
-  die 'checkout does not contain Flutter and Dart executables'
+sdk_install_launchers "$stage/flutter" ||
+  die 'checkout does not contain Flutter and Dart executables (expected regular files or tracked relative links inside the SDK)'
 
 printf 'Initializing Flutter %s for this host…\n' "$request"
 (
   cd -- "$stage/flutter"
   CI=true ./bin/flutter --version --suppress-analytics
 )
+sdk_install_launchers "$stage/flutter" ||
+  die 'initialization left invalid Flutter or Dart executables'
 # A user-managed directory may have appeared while Flutter initialized.
 [[ ! -e $sdk && ! -L $sdk ]] || die "SDK destination appeared during installation: $sdk"
 mv -- "$stage/flutter" "$sdk"
