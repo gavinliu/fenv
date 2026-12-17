@@ -123,7 +123,15 @@ Only `fenv install` checks whether an existing SDK matches the catalog. It repor
 - **Missing Flutter or Dart:** Check both executables under `$(fenv root)/versions/<version>/bin`. If the SDK is incomplete, inspect its contents and preserve any local work before moving it aside and running `fenv install <version>`.
 - **Invalid selection:** `fenv versions` warns on stderr and lists installed SDKs on stdout without marking an active version. It returns 0 if the listing succeeds. Fix the reported file or environment variable before using `fenv version`, `fenv which` or `fenv exec`: these commands still fail on an invalid selection.
 - **Uninstall cleanup pending:** Fix the reported permission or I/O error, then run `fenv uninstall --cleanup <version>` (add `--force` in scripts). Reinstalling is allowed: cleanup only removes the detached SDK, not a new installation. A normal uninstall is refused until cleanup succeeds. Never delete other hidden directories by pattern.
-- **Installation lock:** Wait for an active install or uninstall. For a possibly stale lock, first confirm that neither operation is running, then move only the reported lock directory aside and retry. For permission errors, check write access to the indicated directory.
+- **Installation lock:** Wait for an active install or uninstall. For permission errors, check write access to the indicated directory.
+
+#### After a forced stop
+
+`SIGKILL` or a power loss can leave a version lock and, during installation, a temporary directory. fenv does not reclaim them automatically.
+
+1. Pause new jobs using the same SDK. Check the original job, its Git and Flutter children, and any waiting installers or uninstallers on all hosts sharing the directory. A missing, hidden or reused PID does not prove the lock is abandoned. If unsure, leave it in place.
+2. Once everything has stopped, recheck the lock. Move **only the confirmed abandoned lock directory** reported in the error to a fresh backup location and retry `fenv install <version>`. Do not move the installed SDK.
+3. The old staging directory does not block a retry. To identify it, match the version, PID and exact path in the original `Staging Flutter` message on stderr. Preserve it if the log is missing or ownership is uncertain. Never remove `.install.*` by pattern.
 
 ## Command reference
 

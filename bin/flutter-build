@@ -104,6 +104,8 @@ fi
 [[ ! -e $sdk && ! -L $sdk ]] || die "incomplete SDK directory already exists: $sdk; inspect it before installing"
 
 stage=$(mktemp -d "$parent/.install.XXXXXX")
+# SIGKILL bypasses EXIT. Link this install to its stage without changing lock ownership.
+printf 'Staging Flutter %s (PID %s) at %s\n' "$request" "$owns_lock" "$stage" >&2
 printf 'Cloning Flutter %s from %s…\n' "$request" "$repository"
 git -c advice.detachedHead=false clone --origin origin --depth 1 --single-branch --branch "$request" \
   -- "$repository" "$stage/flutter"
