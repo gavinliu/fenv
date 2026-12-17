@@ -33,12 +33,12 @@ check_invalid() {
   else
     [[ $status == 1 && ! -s $temp/out ]]
   fi
-  grep -Fq 'invalid Flutter version' "$temp/error"
+  grep -Fq "$diagnostic" "$temp/error"
   grep -Fq "$source" "$temp/error"
 }
 
 check_invalid_selection() {
-  local source=$1
+  local source=$1 diagnostic=${2:-invalid Flutter version}
   check_invalid "$source" versions
   check_invalid "$source" version
   check_invalid "$source" which flutter
@@ -72,6 +72,59 @@ export FENV_VERSION=system
 "$repo/bin/fenv" versions > "$temp/out" 2> "$temp/error"
 cmp "$temp/unmarked" "$temp/out"
 [[ ! -s $temp/error ]]
+
+# An unusable entry must stop selection, not expose a lower-priority SDK.
+unset FENV_VERSION
+"$repo/bin/fenv" init bash > /dev/null
+rm "$project"
+printf '%s\n' "$one" > "$temp/.flutter-version"
+for file in "$project" "$global"; do
+  if [[ $file == "$global" ]]; then
+    rm "$temp/.flutter-version" "$global"
+  fi
+  for kind in directory dangling fifo unreadable; do
+    case "$kind" in
+      directory) mkdir "$file" ;;
+      dangling) ln -s missing "$file" ;;
+      fifo) mkfifo "$file" ;;
+      unreadable)
+        printf '%s\n' "$two" > "$file"
+        chmod 000 "$file"
+        if [[ -r $file ]]; then rm -f "$file"; continue; fi
+        ;;
+    esac
+    check_invalid_selection "$file" 'cannot read version file'
+    if [[ $file == "$global" ]]; then
+      if "$repo/bin/fenv" global 2> "$temp/error"; then exit 1; fi
+    else
+      if (cd .. && "$repo/bin/fenv" local) 2> "$temp/error"; then exit 1; fi
+    fi
+    grep -Fq "cannot read version file: $file" "$temp/error"
+    for tool in flutter dart; do
+      if "$FENV_ROOT/shims/$tool" 2> "$temp/error"; then exit 1; fi
+      grep -Fq "$file" "$temp/error"
+    done
+    [[ $(FENV_VERSION=$two "$repo/bin/fenv" prefix) == "$FENV_ROOT/versions/$two" ]]
+    if [[ $kind == directory ]]; then rmdir "$file"; else rm -f "$file"; fi
+  done
+done
+
+# Missing files allow fallback. Valid symlinks, including CRLF, still work.
+[[ $("$repo/bin/fenv" version) == 'system (set by default)' ]]
+printf '%s\r\n' "$two" > "$temp/selection"
+ln -s ../selection "$project"
+[[ $("$repo/bin/fenv" version) == "$two (set by $project)" ]]
+rm "$project"
+ln -s ../selection "$global"
+[[ $("$repo/bin/fenv" version) == "$two (set by $global)" ]]
+mkdir "$temp/locked"
+chmod 000 "$temp/locked"
+if [[ ! -x $temp/locked ]]; then
+  if FENV_ROOT="$temp/locked/new" "$repo/bin/fenv" version 2> "$temp/error"; then exit 1; fi
+  grep -Fq "$temp/locked/new/version" "$temp/error"
+fi
+chmod 700 "$temp/locked"
+
 # An empty inventory is valid. An occupied, non-directory path is not.
 export FENV_ROOT="$temp/empty" FENV_VERSION=broken
 "$repo/bin/fenv" versions > "$temp/out" 2> "$temp/error"

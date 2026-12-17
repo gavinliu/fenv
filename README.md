@@ -106,6 +106,8 @@ Upstream and OpenHarmony SDKs can coexist. Use the full tag in `.flutter-version
 3. The user default set by `fenv global`.
 4. `system`, which uses the existing command on `PATH`.
 
+Only a missing version file allows fallback. A directory, a broken link or an unreadable file stops selection and reports the path. Symlinks to readable version files are supported.
+
 `fenv install` delegates to `flutter-build`. It clones the tag recorded in the local catalog, verifies the expected commit, and lets Flutter download the binaries for the host. It moves the SDK into `$(fenv root)/versions` after initialization succeeds.
 
 Only `fenv install` checks whether an existing SDK matches the catalog. It reports a different Git commit separately from an unverifiable source and never replaces the existing SDK. This check does not detect uncommitted edits. You can still select and run a manually unpacked SDK, a symlink or a mirror checkout if both launchers work.

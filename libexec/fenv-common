@@ -16,9 +16,23 @@ validate_version() {
     die "invalid Flutter version${2:+ in $2}: $1"
 }
 
+# Only a missing entry permits fallback. A dangling link still exists, and
+# stat can also fail because a directory is not searchable. FENV_ROOT itself
+# may not have been created yet, so check its nearest existing ancestor.
+version_file_present() {
+  local dir=${1%/*}
+  [[ -e $1 || -L $1 ]] && return 0
+  while [[ -n $dir && ! -e $dir && ! -L $dir ]]; do
+    dir=${dir%/*}
+  done
+  [[ -d ${dir:-/} && -x ${dir:-/} ]] || die "cannot access version file: $1"
+  return 1
+}
+
 read_version() {
   local value
-  value=$(<"$1") || return 1
+  [[ -f $1 && -r $1 ]] || die "cannot read version file: $1"
+  value=$(<"$1") || die "cannot read version file: $1"
   value=${value%$'\r'}
   validate_version "$value" "$1"
   printf '%s\n' "$value"
@@ -43,7 +57,7 @@ resolve_version() {
     local dir=$PWD file
     while :; do
       file=${dir%/}/.flutter-version
-      if [[ -f $file ]]; then
+      if version_file_present "$file"; then
         version=$(read_version "$file") || return 1
         version_source=$file
         return
@@ -52,7 +66,7 @@ resolve_version() {
       dir=${dir%/*}
       dir=${dir:-/}
     done
-    if [[ -f $FENV_ROOT/version ]]; then
+    if version_file_present "$FENV_ROOT/version"; then
       version_source=$FENV_ROOT/version
       version=$(read_version "$version_source") || return 1
     else
