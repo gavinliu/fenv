@@ -92,4 +92,19 @@ for layout in file link; do
     unlink "$HOME/marker"
   done
 done
+
+# Some Bash versions return a non-executable PATH entry from type -P.
+# Keep exec's native error codes, even on hosts with another SDK on PATH.
+mkdir isolated
+for cmd in bash dirname; do ln -s "$(command -v "$cmd")" "isolated/$cmd"; done
+for tool in flutter dart; do
+  : > "isolated/$tool"
+  chmod 644 "isolated/$tool"
+  for expected in 126 127; do
+    status=0
+    PATH="$temp/isolated" FENV_VERSION=system "$repo/bin/fenv" exec "$tool" >out 2>err || status=$?
+    [[ $status == "$expected" && ! -s out ]] || { cat err >&2; exit 1; }
+    if [[ $expected == 126 ]]; then unlink "isolated/$tool"; fi
+  done
+done
 printf 'Empty launcher checks passed\n'
