@@ -12,16 +12,20 @@ lock=$parent/.$version.lock
 trap 'chmod u+w "$parent" 2>/dev/null || :; rm -rf -- "$temp"' EXIT
 mkdir -p "$temp/source/bin" "$temp/tools" "$temp/offline"
 cd "$temp"
-for tool in flutter dart; do
-  printf '#!/bin/sh\nexit 0\n' > "$temp/source/bin/$tool"
-  chmod +x "$temp/source/bin/$tool"
-done
+cat > "$temp/source/bin/flutter" <<'SDK'
+#!/bin/sh
+set -eu
+printf 'Staging Flutter %s (PID %s) at %s\n' "$TAG" "$(cat "$LOCK/pid")" "${PWD%/flutter}" > "$RECORD"
+SDK
+printf '#!/bin/sh\nexit 0\n' > "$temp/source/bin/dart"
+chmod +x "$temp/source/bin/"*
 git init -q "$temp/source"
 git -C "$temp/source" add bin
 git -C "$temp/source" -c user.name=test -c user.email=test@example.invalid commit -qm fixture
 git -C "$temp/source" tag "$version"
 printf '%s\tfile://%s/source\t%s\n' "$version" "$temp" "$(git -C "$temp/source" rev-parse HEAD)" > "$FLUTTER_BUILD_DEFINITIONS/versions.tsv"
-"$repo/bin/fenv" install "$version"
+TAG=$version LOCK=$lock RECORD=$temp/observed "$repo/bin/fenv" install "$version" 2> "$temp/log"
+grep -Fxq "$(cat "$temp/observed")" "$temp/log"
 [[ -x $sdk/bin/flutter && -x $sdk/bin/dart && ! -e $lock ]]
 
 # Exercise the real CLIs against an already-installed SDK. Intercept only
@@ -65,7 +69,13 @@ gone=$!
 wait "$gone"
 mkdir "$lock"
 printf '%s\n' "$gone" > "$lock/pid"
+other=$(mktemp -d "$parent/.install.XXXXXX")
+printf 'untouched\n' > "$other/keep"
 expect_failure 'possibly stale lock' fenv install "$version"
+grep -Fq "$lock" "$temp/error"
+grep -Fq 'PID alone' "$temp/error"
+grep -Fq 'children' "$temp/error"
+grep -Fq 'Staging Flutter' "$temp/error"
 grep -Fq 'confirming no install or uninstall is running' "$temp/error"
 [[ -f $WAITED && $(cat "$lock/pid") == "$gone" ]]
 expect_failure 'possibly stale lock' env owns_lock=1 fenv uninstall --force "$version"
@@ -126,4 +136,5 @@ rm "$lock/pid"
 rmdir "$lock"
 fenv uninstall --force "$version"
 [[ ! -e $sdk && ! -e $lock ]]
+[[ $(cat "$other/keep") == untouched ]]
 printf 'SDK lock tests passed\n'

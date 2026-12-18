@@ -13,10 +13,13 @@ catalog_records() {
   [[ -r $definitions ]] || die "cannot read version definitions: $definitions"
   LC_ALL=C awk -F '\t' -v query="$query" -v source="$source_filter" '
     function fail(message) {
-      printf "flutter-build: %s (line %d)\n", message, NR > "/dev/stderr"
+      printf "flutter-build: %s (line %d)\n", message, FNR > "/dev/stderr"
       failed = 1
       exit 1
     }
+    # Match the complete, reviewed (tag, URL, commit) tuple. A custom SDK
+    # with the same version number can still ship both launchers.
+    FILENAME == ARGV[1] { no_dart[$0] = 1; next }
     NF != 3 || $1 !~ /^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$/ {
       fail("invalid version definition")
     }
@@ -27,11 +30,13 @@ catalog_records() {
     seen[$1]++ { fail("ambiguous Flutter version: " $1) }
     source != "" && $2 != source { next }
     query == "--list" && $1 !~ /^[0-9]+\.[0-9]+\.[0-9]+([-+]ohos(-[0-9]+\.[0-9]+\.[0-9]+)?)?$/ { next }
-    query == "--list" || query == "--list-all" || query == $1 { rows[++count] = $0 }
+    query == "--list" || query == "--list-all" || query == $1 {
+      rows[++count] = $0 (($0 in no_dart) ? "\tno-dart" : "")
+    }
     END {
       if (!failed) for (i = 1; i <= count; i++) print rows[i]
     }
-  ' "$definitions"
+  ' "$build_dir/share/flutter-build/no-dart.tsv" "$definitions"
 }
 
 # Keep the raw repository and commit alongside the tag until installation.

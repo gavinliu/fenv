@@ -43,7 +43,8 @@ for tool in flutter dart; do
   [[ $(command -v "$tool") == "$FENV_ROOT/shims/$tool" ]]
 done
 chmod -x "$FENV_ROOT/shims/dart"
-eval "$(fenv init "$shell")"
+fenv_init_script="$(fenv init "$shell")" || exit $?
+eval "$fenv_init_script" || exit $?
 [[ $PATH == "$FENV_ROOT/shims:$repo/bin:$tools:$tail" ]]
 [[ $(flutter) == managed-flutter && $(dart) == managed-dart ]]
 [[ $(fenv root) == "$FENV_ROOT" ]]
@@ -56,7 +57,8 @@ old_root=$FENV_ROOT
 PATH="$old_root/shims:$repo/bin:$tools:$tail"
 export FENV_ROOT="$HOME/second root"
 [[ $(FENV_VERSION=system fenv which dart) == "$tools/dart" ]]
-eval "$(fenv init "$shell")"
+fenv_init_script="$(fenv init "$shell")" || exit $?
+eval "$fenv_init_script" || exit $?
 [[ $PATH == "$FENV_ROOT/shims:$repo/bin:$tools:$tail" ]]
 [[ $(FENV_VERSION=system flutter) == system-flutter ]]
 export FENV_ROOT=$old_root
@@ -82,7 +84,8 @@ if [[ $scenario != no-opt ]]; then ln -s "$old" "$brew/opt/fenv"; fi
 other="$cellar/dev/libexec/shims:$old/libexec/bin-extra:$old/extra/libexec/bin:/other/Cellar/fenv/0.2.0/libexec/shims"
 tail="$brew/bin:$tools:/usr/bin:/bin:$other"
 export PATH=$tail
-eval "$(fenv init "$shell")"
+fenv_init_script="$(fenv init "$shell")" || exit $?
+eval "$fenv_init_script" || exit $?
 [[ $(fenv --version) == "fenv 0.2.0_1" && $(flutter) == managed-flutter ]]
 ln -sfn "$new/bin/fenv" "$brew/bin/fenv"
 if [[ $scenario != no-opt ]]; then ln -sfn "$new" "$brew/opt/fenv"; fi
@@ -101,8 +104,10 @@ if [[ $scenario == no-opt ]]; then
   PATH="$brew/opt/fenv/libexec/shims:$brew/opt/fenv/libexec/bin:$PATH"
 fi
 [[ $(FENV_VERSION=system "$brew/bin/fenv" which flutter) == "$tools/flutter" ]]
-eval "$("$brew/bin/fenv" init "$shell")"
-eval "$(fenv init "$shell")"
+fenv_init_script="$("$brew/bin/fenv" init "$shell")" || exit $?
+eval "$fenv_init_script" || exit $?
+fenv_init_script="$(fenv init "$shell")" || exit $?
+eval "$fenv_init_script" || exit $?
 [[ $PATH == "$FENV_ROOT/shims:$alias_dir/bin:$tail" ]]
 [[ $(fenv --version) == "fenv 0.3.0" && $(dart) == managed-dart ]]
 [[ $(FENV_VERSION=system flutter) == system-flutter ]]

@@ -18,7 +18,8 @@ temp=$1
 export FENV_ROOT="$temp/$2/sdk cache/"
 mkdir -p "$temp/$2/work tree"
 cd "$temp/$2/work tree"
-eval "$(fenv init "$2")"
+fenv_init_script="$(fenv init "$2")" || exit $?
+eval "$fenv_init_script" || exit $?
 
 for scope in local global; do
   if [[ $scope == local ]]; then file=$PWD/.flutter-version; else file=$FENV_ROOT/version; fi

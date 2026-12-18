@@ -4,9 +4,13 @@ set -eu
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 temp=$(mktemp -d)
 trap 'rm -rf -- "$temp"' EXIT
-export FENV_ROOT="$temp/sdk cache"
+source "$repo/tests/lib/git-fixture-env.sh"
+export HOME="$temp/home" FENV_ROOT="$temp/sdk cache"
+export GIT_CONFIG_GLOBAL="$HOME/.gitconfig"
 unset FENV_VERSION FLUTTER_BUILD_DEFINITIONS
-mkdir -p "$temp/project/subdir" "$temp/tools"
+mkdir -p "$HOME" "$temp/project/subdir" "$temp/tools"
+# Reproduce a non-default remote name without touching the caller's settings.
+git config --file "$GIT_CONFIG_GLOBAL" clone.defaultRemoteName upstream
 host_path=$PATH
 export PATH="$repo/bin:$temp/tools:$PATH"
 
@@ -104,13 +108,13 @@ CATALOG
 (
   export FENV_ROOT="$temp/latest-root" FLUTTER_BUILD_DEFINITIONS="$temp/latest-definitions"
   # Use real local Git checkouts for cached installs; listings stay Git-free.
-  export PATH="$repo/bin:$host_path" GIT_ALLOW_PROTOCOL=file
+  export PATH="$repo/bin:$host_path"
   for version in 3.10.2 3.10.2+ohos-1.0.10; do
     fixture=$temp/upstream
     if [[ $version == *ohos* ]]; then fixture=$temp/ohos; fi
     origin=$(awk -F '\t' -v v="$version" '$1 == v { print $2 }' "$FLUTTER_BUILD_DEFINITIONS/versions.tsv")
     git -C "$fixture" tag "$version"
-    git -c advice.detachedHead=false clone -q --branch "$version" "$fixture" "$FENV_ROOT/versions/$version"
+    git -c advice.detachedHead=false clone -q --origin origin --branch "$version" "$fixture" "$FENV_ROOT/versions/$version"
     git -C "$FENV_ROOT/versions/$version" remote set-url origin "$origin"
   done
   [[ $(fenv install latest) == 'Flutter 3.10.2 is already installed' ]]
@@ -143,7 +147,8 @@ CATALOG
 [[ ! -e $SETUPS ]]
 rm "$temp/tools/git"
 
-eval "$(fenv init bash)"
+fenv_init_script="$(fenv init bash)" || exit $?
+eval "$fenv_init_script" || exit $?
 [[ $(flutter) == system-flutter ]]
 fenv global "$upstream"
 cd "$temp/project"
@@ -188,7 +193,8 @@ grep -q 'unavailable in the local definitions' "$temp/error"
 if command -v zsh >/dev/null; then
   export ohos upstream
   zsh -fc '
-    eval "$(fenv init zsh)"
+    fenv_init_script="$(fenv init zsh)" || exit $?
+    eval "$fenv_init_script" || exit $?
     [[ $(dart --version) == "$FENV_ROOT/versions/$ohos/bin/dart:--version" ]] || exit 1
     fenv shell "$upstream" && [[ $(fenv shell) == "$upstream" ]] || exit 1
     fenv shell --unset && [[ -z ${FENV_VERSION-} ]] || exit 1
@@ -233,4 +239,5 @@ grep -Fq "selected by $FENV_ROOT/version" "$temp/error"
 fenv global --unset
 [[ ! -e "$FENV_ROOT/version" ]]
 if fenv uninstall --force system; then exit 1; fi
+[[ $(git config --file "$GIT_CONFIG_GLOBAL" clone.defaultRemoteName) == upstream ]]
 printf 'Smoke tests passed\n'

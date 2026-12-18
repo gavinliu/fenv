@@ -44,6 +44,60 @@ sdk_local_source() (
     )
 )
 
+# A parent repository or a Git hook environment must not identify this SDK.
+sdk_clear_git_location() {
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+}
+
+# Verifying an existing checkout or a tracked launcher is strictly offline.
+sdk_checkout_env() {
+  sdk_clear_git_location
+  export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=
+}
+
+# A valid checkout may ship relative launcher links. Walk each component
+# (including linked directories) so ".." never leaves the SDK, even before
+# the staging directory is renamed. Require each link to match Git, not
+# merely point at a working file: a user replacement is not SDK provenance.
+sdk_checkout_link() (
+  local sdk=$1 path=/bin rest=$2 name target oid entry hops=0
+  sdk_checkout_env
+  while [[ -n $rest ]]; do
+    name=${rest%%/*}
+    rest=${rest#"$name"}
+    rest=${rest#/}
+    case "$name" in
+      ''|.) continue ;;
+      ..) [[ -n $path ]] || return 1; path=${path%/*}; continue ;;
+    esac
+    path=$path/$name
+    [[ -L $sdk$path ]] || continue
+    (( ++hops <= 40 )) || return 1
+    # The marker preserves any trailing newlines in the link itself.
+    target=$(readlink -n "$sdk$path" && printf .) || return 1
+    target=${target%.}
+    [[ -n $target && $target != /* ]] || return 1
+    oid=$(printf '%s' "$target" | git -C "$sdk" hash-object --stdin) || return 1
+    entry=$(git -C "$sdk" --literal-pathspecs ls-tree HEAD -- "${path#/}") || return 1
+    [[ $entry == "120000 blob $oid"$'\t'* ]] || return 1
+    path=${path%/*}
+    rest=$target${rest:+/$rest}
+  done
+)
+
+# This stricter check is for install/reinstall only. Runtime selection
+# still allows manually unpacked SDKs without Git metadata.
+sdk_install_launchers() {
+  local sdk=$1 tool
+  [[ ! -L $sdk/bin ]] || return 1
+  for tool in flutter dart; do
+    [[ -f $sdk/bin/$tool && -x $sdk/bin/$tool && -s $sdk/bin/$tool ]] || return 1
+    if [[ -L $sdk/bin/$tool ]]; then
+      sdk_checkout_link "$sdk" "$tool" || return 1
+    fi
+  done
+}
+
 verify_cached_sdk() (
   local sdk=$1 version=$2 repository=$3 expected=$4 root top actual source source_kind source_url reason=
   reject_cache() {
@@ -52,13 +106,7 @@ verify_cached_sdk() (
 
   [[ -d $sdk && ! -L $sdk ]] || reject_cache 'expected a real SDK directory'
 
-  [[ ! -L $sdk/bin && -f $sdk/bin/flutter && ! -L $sdk/bin/flutter &&
-     -f $sdk/bin/dart && ! -L $sdk/bin/dart ]] ||
-    reject_cache 'expected regular SDK executables'
-
-  # A parent repository or a Git hook environment must not identify this SDK.
-  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-  export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=
+  sdk_checkout_env
   [[ ! -L $sdk/.git && ( -d $sdk/.git || -f $sdk/.git ) ]] ||
     reject_cache 'missing Git checkout metadata'
   root=$(cd -- "$sdk" && pwd -P) || reject_cache 'cannot resolve SDK directory'
@@ -82,4 +130,6 @@ verify_cached_sdk() (
     reject_cache "expected commit $expected, found $actual${reason:+; $reason}" 'Git commit mismatch'
   fi
   [[ -z $reason ]] || reject_cache "$reason"
+  sdk_install_launchers "$sdk" ||
+    reject_cache 'expected nonempty regular SDK executables or tracked relative links to them inside the SDK'
 )

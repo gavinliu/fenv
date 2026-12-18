@@ -16,7 +16,7 @@ completion_candidates() {
     install)
       case "${1-}" in
         '') printf '%s\n' latest --list --list-all
-            "$fenv_dir/bin/flutter-build" --list-all | cut -f 1 ;;
+            "$fenv_dir/bin/flutter-build" --complete-install ;;
         latest|--list|--list-all) [[ $# != 1 ]] || printf '%s\n' --source ;;
       esac
       ;;
@@ -32,7 +32,7 @@ completion_candidates() {
     uninstall|prefix|shell)
       if [[ $# == 0 ]]; then
         case "$subcommand" in
-          uninstall) printf '%s\n' --force ;;
+          uninstall) printf '%s\n' --force --cleanup ;;
           prefix) printf '%s\n' system ;;
           shell) printf '%s\n' system --unset ;;
         esac
@@ -40,7 +40,7 @@ completion_candidates() {
         return
       fi
       for sdk in "$FENV_ROOT"/versions/*; do
-        sdk_has_launchers "$sdk" || continue
+        is_installed_sdk "$sdk" || continue
         printf '%s\n' "${sdk##*/}"
       done
       ;;

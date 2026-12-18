@@ -16,6 +16,11 @@ case "$request" in
     printf 'Usage: flutter-build <version> <destination>\n       flutter-build <--list|--list-all> [--source flutter|ohos]\n'
     exit 0
     ;;
+  --complete-install)
+    [[ $# == 1 ]] || die 'usage: flutter-build --complete-install'
+    catalog_records --list-all | LC_ALL=C awk -F '\t' '$4 == "" { print $1 }' | LC_ALL=C sort -V
+    exit 0
+    ;;
   --list|--list-all)
     if [[ $# == 3 && $2 == --source ]]; then
       set -- "$request" "$3"
@@ -28,6 +33,7 @@ case "$request" in
       LC_ALL=C awk -F '\t' -v aligned="$aligned" '
         $2 == "https://github.com/flutter/flutter.git" { $2 = "Flutter" }
         $2 == "https://gitcode.com/CPF-Flutter/flutter_flutter.git" { $2 = "CPF-Flutter" }
+        aligned && $4 == "no-dart" { $2 = $2 "  [not installable: no bin/dart]" }
         !aligned { print $1 "\t" $2; next }
         {
           versions[NR] = $1
@@ -64,7 +70,10 @@ case "$request" in
     ;;
 esac
 
-IFS=$'\t' read -r request repository expected_commit <<< "$definition"
+IFS=$'\t' read -r request repository expected_commit limitation <<< "$definition"
+if [[ $limitation == no-dart ]]; then
+  die "Flutter $request has no bin/dart. Choose a release with both launchers, or use an external SDK on PATH with FENV_VERSION=system."
+fi
 case "$sdk" in
   /*) ;;
   *) sdk=$PWD/$sdk ;;
@@ -86,30 +95,36 @@ trap 'exit 129' HUP
 
 mkdir -p -- "${parent:-/}"
 acquire_sdk_lock "$sdk"
+source "$build_dir/libexec/fenv-sdk-identity"
 if [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]]; then
-  source "$build_dir/libexec/fenv-sdk-identity"
   verify_cached_sdk "$sdk" "$request" "$repository" "$expected_commit"
   printf 'Flutter %s is already installed\n' "$request"
   exit 0
 fi
 [[ ! -e $sdk && ! -L $sdk ]] || die "incomplete SDK directory already exists: $sdk; inspect it before installing"
 
+# Clone, pin verification and Flutter initialization belong to the SDK, not
+# the repository that invoked fenv. Keep the caller's Git transport settings.
+sdk_clear_git_location
 stage=$(mktemp -d "$parent/.install.XXXXXX")
+# SIGKILL bypasses EXIT. Link this install to its stage without changing lock ownership.
+printf 'Staging Flutter %s (PID %s) at %s\n' "$request" "$owns_lock" "$stage" >&2
 printf 'Cloning Flutter %s from %s…\n' "$request" "$repository"
 git -c advice.detachedHead=false clone --origin origin --depth 1 --single-branch --branch "$request" \
   -- "$repository" "$stage/flutter"
 actual_commit=$(git -C "$stage/flutter" rev-parse HEAD)
 [[ $actual_commit == "$expected_commit" ]] ||
   die "Git tag $request resolved to $actual_commit; expected $expected_commit"
-[[ -f $stage/flutter/bin/flutter && -x $stage/flutter/bin/flutter &&
-   -f $stage/flutter/bin/dart && -x $stage/flutter/bin/dart ]] ||
-  die 'checkout does not contain Flutter and Dart executables'
+sdk_install_launchers "$stage/flutter" ||
+  die 'checkout does not contain Flutter and Dart executables (expected nonempty regular files or tracked relative links to them inside the SDK)'
 
 printf 'Initializing Flutter %s for this host…\n' "$request"
 (
   cd -- "$stage/flutter"
   CI=true ./bin/flutter --version --suppress-analytics
 )
+sdk_install_launchers "$stage/flutter" ||
+  die 'initialization left invalid Flutter or Dart executables'
 # A user-managed directory may have appeared while Flutter initialized.
 [[ ! -e $sdk && ! -L $sdk ]] || die "SDK destination appeared during installation: $sdk"
 mv -- "$stage/flutter" "$sdk"
