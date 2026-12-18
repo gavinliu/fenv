@@ -44,6 +44,11 @@ sdk_local_source() (
     )
 )
 
+# A parent repository or a Git hook environment must not identify this SDK.
+sdk_clear_git_location() {
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+}
+
 verify_cached_sdk() (
   local sdk=$1 version=$2 repository=$3 expected=$4 root top actual source source_kind source_url reason=
   reject_cache() {
@@ -56,8 +61,7 @@ verify_cached_sdk() (
      -f $sdk/bin/dart && ! -L $sdk/bin/dart ]] ||
     reject_cache 'expected regular SDK executables'
 
-  # A parent repository or a Git hook environment must not identify this SDK.
-  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+  sdk_clear_git_location
   export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=
   [[ ! -L $sdk/.git && ( -d $sdk/.git || -f $sdk/.git ) ]] ||
     reject_cache 'missing Git checkout metadata'

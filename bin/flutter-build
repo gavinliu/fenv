@@ -86,14 +86,17 @@ trap 'exit 129' HUP
 
 mkdir -p -- "${parent:-/}"
 acquire_sdk_lock "$sdk"
+source "$build_dir/libexec/fenv-sdk-identity"
 if [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]]; then
-  source "$build_dir/libexec/fenv-sdk-identity"
   verify_cached_sdk "$sdk" "$request" "$repository" "$expected_commit"
   printf 'Flutter %s is already installed\n' "$request"
   exit 0
 fi
 [[ ! -e $sdk && ! -L $sdk ]] || die "incomplete SDK directory already exists: $sdk; inspect it before installing"
 
+# Clone, pin verification and Flutter initialization belong to the SDK, not
+# the repository that invoked fenv. Keep the caller's Git transport settings.
+sdk_clear_git_location
 stage=$(mktemp -d "$parent/.install.XXXXXX")
 printf 'Cloning Flutter %s from %s…\n' "$request" "$repository"
 git -c advice.detachedHead=false clone --origin origin --depth 1 --single-branch --branch "$request" \
