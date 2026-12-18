@@ -45,8 +45,13 @@ sdk_local_source() (
 )
 
 # A parent repository or a Git hook environment must not identify this SDK.
-sdk_checkout_env() {
+sdk_clear_git_location() {
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+}
+
+# Verifying an existing checkout or a tracked launcher is strictly offline.
+sdk_checkout_env() {
+  sdk_clear_git_location
   export GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=
 }
 

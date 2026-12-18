@@ -103,6 +103,9 @@ if [[ -x $sdk/bin/flutter && -x $sdk/bin/dart ]]; then
 fi
 [[ ! -e $sdk && ! -L $sdk ]] || die "incomplete SDK directory already exists: $sdk; inspect it before installing"
 
+# Clone, pin verification and Flutter initialization belong to the SDK, not
+# the repository that invoked fenv. Keep the caller's Git transport settings.
+sdk_clear_git_location
 stage=$(mktemp -d "$parent/.install.XXXXXX")
 # SIGKILL bypasses EXIT. Link this install to its stage without changing lock ownership.
 printf 'Staging Flutter %s (PID %s) at %s\n' "$request" "$owns_lock" "$stage" >&2
