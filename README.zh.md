@@ -18,23 +18,21 @@ SDK 和用户配置默认存放在 `~/.fenv`。如果自定义 `FENV_ROOT`，请
 
 ### 配置 Shell
 
-将初始化命令加到 Shell 配置中，放在其他工具设置 `PATH` **之后**。重复执行会把 fenv 的 shim 重新放在最前面。
+将对应的初始化命令添加到 Shell 配置中，放在其他工具设置 `PATH` 的命令之后。
 
 **zsh**
 
 ```zsh
-fenv_init_script="$(fenv init zsh)" && eval "$fenv_init_script" && unset fenv_init_script
+eval "$(fenv init zsh)"
 ```
 
 **Bash**
 
 ```bash
-fenv_init_script="$(fenv init bash)" && eval "$fenv_init_script" && unset fenv_init_script
+eval "$(fenv init bash)"
 ```
 
-先保存输出，初始化成功后再执行。否则，fenv 无法创建 shim 时，直接执行空输出也会显示成功。初始化失败时，上面的写法会返回错误并保留原来的 `PATH`。构建脚本中，请在整条命令末尾加上 `|| exit $?`，避免失败后继续使用其他 SDK。交互式 Shell 配置中不要加 `exit`。
-
-打开新终端。`fenv --version` 只能确认管理器的版本。锁定 SDK 后，还要按下方示例核对两个命令的实际路径。
+打开新终端，运行 `fenv --version` 查看已安装的版本。
 
 ### 更新 fenv
 
@@ -147,6 +145,21 @@ flutter --version
 ## 开发
 
 安装 Bash、zsh 和 Git 后运行 `bash tests/regressions.sh`。它会用本地 Git 仓库运行 `tests/smoke.sh` 和专项回归测试。[安装验证工作流](.github/workflows/install.yml) 在 PR 中分别用 Linux 和 macOS 运行这组测试，另外保留 Homebrew 和真实 SDK 的安装验证。
+
+<details>
+<summary>在构建脚本中检查初始化结果</summary>
+
+交互式 Shell 的单行写法可能掩盖 `fenv init` 的失败。构建脚本请选用下方对应的命令，并在行末加上 `|| exit $?`，让构建在初始化失败时停止。
+
+```zsh
+fenv_init_script="$(fenv init zsh)" && eval "$fenv_init_script" && unset fenv_init_script
+```
+
+```bash
+fenv_init_script="$(fenv init bash)" && eval "$fenv_init_script" && unset fenv_init_script
+```
+
+</details>
 
 版本定义存放于 `share/flutter-build/versions.tsv`。更新定义时，从两个仓库获取 Git 标签后执行：
 

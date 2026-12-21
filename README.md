@@ -18,23 +18,21 @@ fenv stores SDKs and user settings in `~/.fenv` by default. If you set `FENV_ROO
 
 ### Set up your shell
 
-Add the initialization command to your shell configuration **after** other tools set `PATH`. Repeating it puts fenv's shims back in front.
+Add the command for your shell to its configuration after other tools set `PATH`.
 
 **zsh**
 
 ```zsh
-fenv_init_script="$(fenv init zsh)" && eval "$fenv_init_script" && unset fenv_init_script
+eval "$(fenv init zsh)"
 ```
 
 **Bash**
 
 ```bash
-fenv_init_script="$(fenv init bash)" && eval "$fenv_init_script" && unset fenv_init_script
+eval "$(fenv init bash)"
 ```
 
-Capture the output first: if fenv cannot create its shims, evaluating empty output directly would report success. The commands above leave the existing `PATH` alone on that failure. In a build script, append `|| exit $?` to the whole command to stop before using a different SDK. Do not put `exit` in your interactive shell configuration.
-
-Open a new terminal. `fenv --version` checks the manager only. After pinning an SDK, check both commands as shown below.
+Open a new terminal and run `fenv --version` to check the installed version.
 
 ### Update fenv
 
@@ -147,6 +145,21 @@ Only `fenv install` checks whether an existing SDK matches the catalog. It repor
 ## Development
 
 Run `bash tests/regressions.sh` with Bash, zsh and Git installed. It runs `tests/smoke.sh` and the focused regression suites with local Git fixtures. The [installation workflow](.github/workflows/install.yml) runs them on pull requests on Linux and macOS, separately from the Homebrew and real SDK installation checks.
+
+<details>
+<summary>Checking initialization in build scripts</summary>
+
+The interactive one-liner can hide a failed `fenv init`. In a build script, use the command for your shell below and append `|| exit $?` to stop the build on failure.
+
+```zsh
+fenv_init_script="$(fenv init zsh)" && eval "$fenv_init_script" && unset fenv_init_script
+```
+
+```bash
+fenv_init_script="$(fenv init bash)" && eval "$fenv_init_script" && unset fenv_init_script
+```
+
+</details>
 
 Version definitions live in `share/flutter-build/versions.tsv`. To regenerate them, fetch the upstream tags and run:
 
