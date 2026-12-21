@@ -24,7 +24,9 @@ eval "$fenv_init_script" || exit $?
 unset fenv_init_script
 ```
 
-使用 zsh 时，将第一行中的初始化命令换成 `fenv init zsh`。交互式 Shell 配置中不要加 `exit`。[初始化测试](../tests/init-status.sh) 会检查两份 README 中带错误检查的命令，并在两种 Shell 中验证初始化失败和重试。
+使用 zsh 时，将第一行中的初始化命令换成 `fenv init zsh`。交互式 Shell 配置中不要加 `exit`。
+
+[初始化测试](../tests/init-status.sh) 在 Bash 和 zsh 中验证初始化失败时脚本会保留错误码、跳过不完整的输出并保持 `PATH` 不变。测试还会检查问题修复后能否成功重试。
 
 ## SDK 安装校验
 

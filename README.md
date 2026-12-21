@@ -119,19 +119,4 @@ See the [troubleshooting guide](docs/troubleshooting.md) for path checks, interr
 
 ## Development
 
-Run `bash tests/regressions.sh` with Bash, zsh and Git installed. See the [development guide](docs/development.md) for testing and catalog updates.
-
-<details>
-<summary>Checking initialization in build scripts</summary>
-
-The interactive one-liner can hide a failed `fenv init`. In a build script, use the command for your shell below and append `|| exit $?` to stop the build on failure.
-
-```zsh
-fenv_init_script="$(fenv init zsh)" && eval "$fenv_init_script" && unset fenv_init_script
-```
-
-```bash
-fenv_init_script="$(fenv init bash)" && eval "$fenv_init_script" && unset fenv_init_script
-```
-
-</details>
+With Bash, zsh and Git installed, run `bash tests/regressions.sh`. See the [development guide](docs/development.md) for details.

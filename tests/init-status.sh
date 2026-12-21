@@ -8,11 +8,8 @@ trap 'rm -rf -- "$temp"' EXIT
 
 for shell in bash zsh; do
   shell_path=$(command -v "$shell") || continue
-  # Exercise exactly the recommended startup line. Never eval arbitrary Markdown.
+  # Evaluate the generated shell code only after fenv init succeeds.
   printf -v setup 'fenv_init_script="$(fenv init %s)" && eval "$fenv_init_script" && unset fenv_init_script' "$shell"
-  for doc in README.md README.zh.md; do
-    grep -Fxq "$setup" "$repo/$doc" || { echo "Check $shell initialization in $doc" >&2; exit 1; }
-  done
   mkdir "$temp/$shell"
   env -i HOME="$temp/$shell" PATH="$repo/bin:/usr/bin:/bin" "$shell_path" -f -s -- "$shell" "$setup" <<'CHECK'
 set -eu
@@ -26,7 +23,7 @@ reject_init() {
   rc=0
   fenv init "$shell" >out 2>err || rc=$?
   [[ $rc != 0 && ! -s out && -s err ]] || exit 1
-  # The old idiom hid this error: eval of empty stdout succeeds.
+  # Evaluating empty output directly masks the initialization failure.
   eval "$(fenv init "$shell" 2>/dev/null)" || exit 1
   fenv_init_script='stale=1'
   actual=0

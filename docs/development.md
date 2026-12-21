@@ -24,7 +24,9 @@ eval "$fenv_init_script" || exit $?
 unset fenv_init_script
 ```
 
-For zsh, use `fenv init zsh`. Keep `exit` out of interactive shell configuration. [The initialization test](../tests/init-status.sh) checks the guarded commands in both READMEs and exercises failure and retry in both shells.
+For zsh, use `fenv init zsh`. Keep `exit` out of interactive shell configuration.
+
+[The initialization test](../tests/init-status.sh) verifies in Bash and zsh that the script preserves the failure status, skips partial output and leaves `PATH` unchanged. It also checks that initialization succeeds after the problem is fixed.
 
 ## SDK installation checks
 

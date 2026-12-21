@@ -119,19 +119,4 @@ Shell 初始化后，`$(fenv root)/shims` 位于 `PATH` 最前面。每次运行
 
 ## 开发
 
-安装 Bash、zsh 和 Git 后，运行 `bash tests/regressions.sh`。测试方法和版本目录更新步骤详见[开发指南](docs/development.zh.md)。
-
-<details>
-<summary>在构建脚本中检查初始化结果</summary>
-
-交互式 Shell 的单行写法可能掩盖 `fenv init` 的失败。构建脚本请选用下方对应的命令，并在行末加上 `|| exit $?`，让构建在初始化失败时停止。
-
-```zsh
-fenv_init_script="$(fenv init zsh)" && eval "$fenv_init_script" && unset fenv_init_script
-```
-
-```bash
-fenv_init_script="$(fenv init bash)" && eval "$fenv_init_script" && unset fenv_init_script
-```
-
-</details>
+安装 Bash、zsh 和 Git 后，运行 `bash tests/regressions.sh`。详见[开发指南](docs/development.zh.md)。
