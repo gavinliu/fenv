@@ -8,6 +8,13 @@ sdk_lock_pid() {
   printf '%s\n' "$pid"
 }
 
+sdk_lock_error() {
+  die "$1
+A PID alone cannot prove a lock is abandoned. Check the owner, its children and waiting jobs.
+Only after confirming no install or uninstall is running, move just the verified abandoned lock aside and retry.
+After an interrupted install, leave .install.* alone unless verified against the original 'Staging Flutter' log."
+}
+
 acquire_sdk_lock() {
   local destination=$1 attempts=0 parent error retried= owner problem previous=
   parent=${destination%/*}
@@ -37,14 +44,14 @@ acquire_sdk_lock() {
     # mkdir and writing the PID are separate operations. Check twice and
     # never steal the lock: PID visibility/reuse cannot prove ownership.
     if [[ -n $problem && $problem == "$previous" ]]; then
-      die "SDK lock at $sdk_lock: $problem; only after confirming no install or uninstall is running, move the lock directory aside and retry"
+      sdk_lock_error "SDK lock at $sdk_lock: $problem"
     fi
     previous=$problem
     if [[ $attempts == 0 ]]; then
       printf 'Waiting for the SDK lock at %s…\n' "$sdk_lock" >&2
     fi
     if [[ $attempts -ge 600 ]]; then
-      die "timed out waiting for $sdk_lock; check $sdk_lock/pid"
+      sdk_lock_error "timed out waiting for $sdk_lock; check $sdk_lock/pid"
     fi
     attempts=$((attempts + 1))
     sleep 1

@@ -16,7 +16,7 @@ completion_candidates() {
     install)
       case "${1-}" in
         '') printf '%s\n' latest --list --list-all
-            "$fenv_dir/bin/flutter-build" --list-all | cut -f 1 ;;
+            "$fenv_dir/bin/flutter-build" --complete-install ;;
         latest|--list|--list-all) [[ $# != 1 ]] || printf '%s\n' --source ;;
       esac
       ;;
@@ -32,15 +32,33 @@ completion_candidates() {
     uninstall|prefix|shell)
       if [[ $# == 0 ]]; then
         case "$subcommand" in
-          uninstall) printf '%s\n' --force ;;
+          uninstall) printf '%s\n' --force --cleanup ;;
           prefix) printf '%s\n' system ;;
           shell) printf '%s\n' system --unset ;;
         esac
-      elif [[ $subcommand != uninstall || $# != 1 || ( $1 != --force && $1 != -f ) ]]; then
-        return
+      elif [[ $subcommand == uninstall ]]; then
+        local arg force='' cleanup='' version
+        for arg in "$@"; do
+          case "$arg" in
+            --force|-f) [[ -z $force ]] || return 0; force=1 ;;
+            --cleanup) [[ -z $cleanup ]] || return 0; cleanup=1 ;;
+            *) return 0 ;;
+          esac
+        done
+        if [[ -n $cleanup ]]; then
+          source "$fenv_dir/libexec/fenv-uninstall"
+          for sdk in "$FENV_ROOT"/versions/.uninstall-*; do
+            version=${sdk##*/.uninstall-}
+            is_managed_version "$version" && has_uninstall_marker "$sdk" "$version" || continue
+            printf '%s\n' "$version"
+          done
+          return 0
+        fi
+      else
+        return 0
       fi
       for sdk in "$FENV_ROOT"/versions/*; do
-        sdk_has_launchers "$sdk" || continue
+        is_installed_sdk "$sdk" || continue
         printf '%s\n' "${sdk##*/}"
       done
       ;;

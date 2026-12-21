@@ -11,15 +11,89 @@ die() {
   exit 1
 }
 
+is_managed_version() {
+  [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]
+}
+
 validate_version() {
-  [[ $1 == system || $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]] ||
+  [[ $1 == system ]] || is_managed_version "$1" ||
     die "invalid Flutter version${2:+ in $2}: $1"
+}
+
+# BSD and GNU stat print metadata for each occupied argument, even if another
+# argument is missing. A newly observed entry must not expose a farther one.
+confirm_missing_version_files() {
+  local file dir metadata status=0
+  metadata=$(command stat "$@" 2>/dev/null) || status=$?
+  if [[ -n $metadata ]]; then
+    die "version selection changed during lookup; retry: $1"
+  fi
+  [[ $status == 1 ]] || die "cannot check version file: $1"
+  # A failure may also mean that a parent is not searchable. FENV_ROOT
+  # need not exist yet; test its nearest existing ancestor in that case.
+  for file do
+    dir=${file%/*}
+    while [[ -n $dir && ! -e $dir && ! -L $dir ]]; do
+      dir=${dir%/*}
+    done
+    [[ -d ${dir:-/} && -x ${dir:-/} ]] || die "cannot access version file: $file"
+  done
+}
+
+# Choose the first occupied entry, including dangling links. The two Bash
+# tests can both miss an occupied path if a link is atomically replaced by a
+# regular file between them. Confirm apparent misses with batched no-follow
+# stat. Bound each batch because full paths can grow quadratically in total.
+select_version_file() {
+  local file size bytes=0 LC_ALL=C
+  local -a missing=()
+  version_source=''
+  for file do
+    if [[ -e $file || -L $file ]]; then
+      version_source=$file
+      break
+    fi
+    # Count bytes, allowing room for each argument's terminator and pointer.
+    # 32 KiB leaves headroom for the environment on macOS and Linux.
+    size=$(( ${#file} + 16 ))
+    if (( bytes && bytes + size > 32768 )); then
+      confirm_missing_version_files "${missing[@]}"
+      missing=()
+      bytes=0
+    fi
+    missing+=("$file")
+    bytes=$(( bytes + size ))
+  done
+  if (( bytes )); then
+    confirm_missing_version_files "${missing[@]}"
+  fi
+  [[ -n $version_source ]]
+}
+
+# Parse a single snapshot. Bash drops NULs in command substitution, so
+# catch that delimiter before returning any bytes. read alone cannot tell
+# EOF from an I/O failure; pipefail propagates the file reader's status.
+read_version_into() {
+  local raw
+  if [[ -f $1 && -r $1 ]] && raw=$(
+    set -o pipefail
+    command -p cat < "$1" | {
+      if LC_ALL=C IFS= read -r -d '' raw; then exit 2; fi
+      printf '%s' "$raw"
+    }
+  ); then
+    printf -v "$2" '%s' "${raw%$'\r'}"
+  elif [[ $? == 2 ]]; then
+    die "invalid Flutter version in $1: NUL byte"
+  else
+    printf 'fenv: cannot read version file: %s\n' "$1" >&2
+    return 1
+  fi
 }
 
 read_version() {
   local value
-  value=$(<"$1") || return 1
-  value=${value%$'\r'}
+  read_version_into "$1" value || return 1
   validate_version "$value" "$1"
   printf '%s\n' "$value"
 }
@@ -35,30 +109,28 @@ write_version() (
   mv -f -- "$temp" "$file"
 )
 
+find_version_file() {
+  local dir=$PWD
+  local -a files=()
+  while :; do
+    files+=("${dir%/}/.flutter-version")
+    [[ $dir != / ]] || break
+    dir=${dir%/*}
+    dir=${dir:-/}
+  done
+  select_version_file "${files[@]}" "$FENV_ROOT/version"
+}
+
 resolve_version() {
   if [[ -n ${FENV_VERSION:-} ]]; then
     version=$FENV_VERSION
     version_source=FENV_VERSION
+  elif find_version_file; then
+    version=$(read_version "$version_source") || return 1
+    return
   else
-    local dir=$PWD file
-    while :; do
-      file=${dir%/}/.flutter-version
-      if [[ -f $file ]]; then
-        version=$(read_version "$file") || return 1
-        version_source=$file
-        return
-      fi
-      [[ $dir != / ]] || break
-      dir=${dir%/*}
-      dir=${dir:-/}
-    done
-    if [[ -f $FENV_ROOT/version ]]; then
-      version_source=$FENV_ROOT/version
-      version=$(read_version "$version_source") || return 1
-    else
-      version=system
-      version_source='default'
-    fi
+    version=system
+    version_source='default'
   fi
   validate_version "$version" "$version_source"
 }
@@ -106,17 +178,48 @@ system_path() {
   _fenv_path system "$shell_dir" "$shell_brew" "${FENV_ROOT%/}/shims"
 }
 
-# A directory with search permission also passes -x.
+# Directories and empty files can both pass -x. Follow launcher links
+# without requiring a Git checkout for manually unpacked SDKs.
 sdk_has_launchers() {
-  [[ -f $1/bin/flutter && -x $1/bin/flutter &&
-     -f $1/bin/dart && -x $1/bin/dart ]]
+  [[ -f $1/bin/flutter && -x $1/bin/flutter && -s $1/bin/flutter &&
+     -f $1/bin/dart && -x $1/bin/dart && -s $1/bin/dart ]]
 }
+
+# Inventory is local: system is a selector, not a managed directory.
+is_installed_sdk() {
+  is_managed_version "${1##*/}" && sdk_has_launchers "$1"
+}
+
+# Follow the actual PATH entry without running it. Resolve directories
+# physically before following a relative link (including ".."). Remember
+# the SDK boundary in case bin/flutter itself links to an internal tool.
+system_sdk_prefix() (
+  local path=$1 dir root='' target hops=0
+  while :; do
+    [[ $path == /* ]] || path=$PWD/$path
+    dir=${path%/*}
+    cd -P -- "${dir:-/}" || return 1
+    path=${PWD%/}/${path##*/}
+    if [[ $path == */bin/flutter && -f ../packages/flutter/pubspec.yaml ]]; then
+      root=${path%/bin/flutter}
+    fi
+    [[ -L $path ]] || break
+    (( ++hops <= 40 )) || return 1
+    target=$(command -p readlink -n "$path" && printf .) || return 1
+    path=${target%.}
+  done
+  # Older system SDKs (e.g. 1.17.5) did not ship a bin/dart wrapper.
+  [[ -n $root && $path == "$root/"* && -f $path && -x $path &&
+     $path -ef $root/bin/flutter ]] || return 1
+  printf '%s\n' "$root"
+)
 
 sdk_prefix() {
   if [[ $version == system ]]; then
     local flutter
-    flutter=$(sdk_executable flutter)
-    printf '%s\n' "${flutter%/bin/flutter}"
+    flutter=$(sdk_executable flutter) || return 1
+    system_sdk_prefix "$flutter" ||
+      die "cannot identify a Flutter SDK from $flutter; add the SDK's bin directory to PATH or use 'fenv which flutter' for the command"
     return
   fi
   local sdk=$FENV_ROOT/versions/$version
@@ -125,13 +228,21 @@ sdk_prefix() {
   printf '%s\n' "$sdk"
 }
 
+# Check the PATH winner only. A system SDK need not ship both launchers.
+check_system_launcher() {
+  [[ -s $1 ]] || die "empty launcher on PATH: $1"
+}
+
 sdk_executable() {
   case "$1" in
     flutter|dart) ;;
     *) die "unsupported shim command: $1" ;;
   esac
   if [[ $version == system ]]; then
-    PATH=$(system_path) type -P "$1" || die "$1 was not found on PATH"
+    local launcher
+    launcher=$(PATH=$(system_path) type -P "$1") || die "$1 was not found on PATH"
+    check_system_launcher "$launcher"
+    printf '%s\n' "$launcher"
   else
     local sdk
     sdk=$(sdk_prefix)

@@ -1,47 +1,113 @@
-uninstall_sdk() (
-  local force= version sdk removal= reply
-  if [[ ${1-} == --force || ${1-} == -f ]]; then
-    force=1
-    shift
+warn_uninstall_selection() {
+  local version=$1 global_version='' file selected
+  if [[ ${FENV_VERSION:-} == "$version" ]]; then
+    printf 'fenv: Flutter %s is selected by FENV_VERSION\n' "$version" >&2
   fi
-  [[ $# == 1 ]] || die 'usage: fenv uninstall [--force] <version>'
+  # Check the global setting even with a shell or project override.
+  if [[ -f $FENV_ROOT/version ]]; then
+    read_version_into "$FENV_ROOT/version" global_version || exit 1
+  fi
+  # Ordinary invalid text and project lookup failures remain advisory.
+  # Read outside the subshell so a NUL always stops removal.
+  if file=$(find_version_file && printf '%s' "$version_source") &&
+     read_version_into "$file" selected; then
+    (validate_version "$selected" "$file") || :
+    if [[ $file == */.flutter-version && $selected == "$version" ]]; then
+      printf 'fenv: Flutter %s is selected by %s\n' "$version" "$file" >&2
+    fi
+  fi
+  if [[ $global_version == "$version" ]]; then
+    printf 'fenv: Flutter %s is selected by %s/version\n' "$version" "$FENV_ROOT" >&2
+  fi
+}
+
+# Shared with completion. A matching name alone does not establish ownership.
+has_uninstall_marker() {
+  local pending=$1 version=$2 marker=$1/.fenv-uninstall value=
+  [[ -d $pending && ! -L $pending && -f $marker && ! -L $marker && -r $marker ]] || return 1
+  # Compare the whole marker; command substitution would silently drop NULs.
+  if LC_ALL=C IFS= read -r -d '' value < "$marker"; then return 1; fi
+  [[ $value == "$version"$'\n' || $value == "$version" ]]
+}
+
+uninstall_sdk() (
+  local force='' cleanup='' version sdk pending marker reply prompt
+  while [[ $# -gt 1 ]]; do
+    case $1 in
+      --force|-f) [[ -z $force ]] || break; force=1 ;;
+      --cleanup) [[ -z $cleanup ]] || break; cleanup=1 ;;
+      *) break ;;
+    esac
+    shift
+  done
+  [[ $# == 1 ]] || die 'usage: fenv uninstall [--force] [--cleanup] <version>'
   version=$1
   validate_version "$version"
   [[ $version != system ]] || die 'system Flutter is managed outside fenv'
   sdk=$FENV_ROOT/versions/$version
+  pending=$FENV_ROOT/versions/.uninstall-$version
+  marker=$pending/.fenv-uninstall
+  local hint="cleanup pending at $pending; fix the filesystem error and run: fenv uninstall --cleanup $version"
 
-  sdk_has_launchers "$sdk" || die "Flutter $version is not installed"
-  if [[ ${FENV_VERSION:-} == "$version" ]]; then
-    printf 'fenv: Flutter %s is selected by FENV_VERSION\n' "$version" >&2
-  fi
-  (
-    unset FENV_VERSION
-    resolve_version
-    if [[ $version_source == */.flutter-version && $version == "$1" ]]; then
-      printf 'fenv: Flutter %s is selected by %s\n' "$version" "$version_source" >&2
+  # Never infer ownership from a directory name or treat a retry as permission
+  # to remove a newly installed SDK. Recheck after waiting for the SDK lock.
+  check_target() {
+    if [[ -e $pending || -L $pending ]]; then
+      has_uninstall_marker "$pending" "$version" || die "unrecognized uninstall directory; inspect $pending"
+      [[ -n $cleanup ]] || die "$hint"
+    elif [[ -n $cleanup ]]; then
+      die "no pending uninstall for Flutter $version"
+    else
+      sdk_has_launchers "$sdk" || die "Flutter $version is not installed"
     fi
-  ) || :
-  if [[ -f $FENV_ROOT/version && $(<"$FENV_ROOT/version") == "$version" ]]; then
-    printf 'fenv: Flutter %s is selected by %s/version\n' "$version" "$FENV_ROOT" >&2
-  fi
+  }
 
+  check_target
+  if [[ -n $cleanup ]]; then
+    prompt="Remove only the leftover files at $pending/sdk?"
+  else
+    warn_uninstall_selection "$version"
+    prompt="Uninstall Flutter $version?"
+  fi
   if [[ -z $force ]]; then
     [[ -t 0 ]] || die 'uninstall requires confirmation; pass --force for scripts'
-    printf 'Uninstall Flutter %s? [y/N] ' "$version" >&2
+    printf '%s [y/N] ' "$prompt" >&2
     read -r reply || exit 1
     case "$reply" in y|Y|yes|YES) ;; *) exit 1 ;; esac
   fi
 
   source "$fenv_dir/libexec/fenv-sdk-lock"
-  trap 'if [[ -n $removal ]]; then rm -rf -- "$removal" || :; fi; release_sdk_lock' EXIT
+  trap 'release_sdk_lock' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
   acquire_sdk_lock "$sdk"
-  sdk_has_launchers "$sdk" || die "Flutter $version is not installed"
-  removal=$(mktemp -d "$FENV_ROOT/versions/.uninstall.XXXXXX")
-  mv -- "$sdk" "$removal/sdk"
-  rm -rf -- "$removal"
-  removal=
-  printf 'Uninstalled Flutter %s\n' "$version"
+  check_target
+
+  if [[ -z $cleanup ]]; then
+    mkdir -m 700 -- "$pending"
+    if ! printf '%s\n' "$version" > "$marker"; then
+      rm -f -- "$marker" && rmdir -- "$pending"
+      die "cannot register uninstall at $pending"
+    fi
+  fi
+
+  # Once detached, the SDK may be partly deleted. Keep its marker on failure
+  # or interruption; never retry recursive removal in EXIT or move it back.
+  trap 'if [[ -e $marker ]]; then printf "fenv: %s\n" "$hint" >&2; fi; release_sdk_lock' EXIT
+  if [[ -z $cleanup ]] && ! mv -- "$sdk" "$pending/sdk"; then
+    if [[ ! -e $pending/sdk && ! -L $pending/sdk ]]; then
+      rm -f -- "$marker" && rmdir -- "$pending"
+    fi
+    die "cannot move Flutter $version to $pending/sdk"
+  fi
+  rm -rf -- "$pending/sdk" || exit 1
+  [[ ! -e $pending/sdk && ! -L $pending/sdk ]] || exit 1
+  rm -f -- "$marker" || exit 1
+  rmdir -- "$pending" || die "SDK removed; inspect $pending and use rmdir only if empty"
+  if [[ -n $cleanup ]]; then
+    printf 'Cleaned up previous uninstall of Flutter %s\n' "$version"
+  else
+    printf 'Uninstalled Flutter %s\n' "$version"
+  fi
 )

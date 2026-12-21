@@ -25,6 +25,7 @@ Usage: fenv <command>
   install latest        Install the latest locally defined stable release
                         Accepts --source flutter|ohos (default: flutter)
   uninstall [--force] <version>  Remove a managed SDK
+  uninstall --cleanup [--force] <version>  Retry only a pending uninstall
   install --list        List locally defined stable releases and their sources
   install --list-all    Include prereleases in the release list
                         Either list accepts --source flutter|ohos
@@ -40,7 +41,7 @@ Usage: fenv <command>
   version               Show the selected version and its source
   versions              List installed SDKs
   root                  Print the fenv data directory
-  prefix [version]      Print a managed SDK directory
+  prefix [version]      Print the selected SDK directory
   which <flutter|dart>  Print the executable that would run
   exec <command> [...]  Run a command with the selected SDK on PATH
   init [bash|zsh]        Print shell initialization code
@@ -107,7 +108,7 @@ HELP
     file=$FENV_ROOT/version
     if [[ $command == local ]]; then file=$PWD/.flutter-version; fi
     if [[ $# == 0 ]]; then
-      [[ -f $file ]] || die "no version configured in $file"
+      select_version_file "$file" || die "no version configured in $file"
       read_version "$file"
     elif [[ $1 == --unset ]]; then
       rm -f -- "$file"
@@ -133,7 +134,7 @@ HELP
         die "cannot list installed SDKs: $versions_dir"
     fi
     for sdk in "$versions_dir"/*; do
-      sdk_has_launchers "$sdk" || continue
+      is_installed_sdk "$sdk" || continue
       name=${sdk##*/}
       if [[ $name == "$version" ]]; then
         printf '* %s\n' "$name"
@@ -164,6 +165,10 @@ HELP
     if [[ $version == system ]]; then
       export PATH
       PATH=$(system_path)
+      # type -P can return a non-executable file. Preserve exec's 126/127.
+      if [[ $1 == flutter || $1 == dart ]] && launcher=$(type -P "$1") && [[ -x $launcher ]]; then
+        check_system_launcher "$launcher"
+      fi
     else
       prefix=$(sdk_prefix)
       export PATH="$prefix/bin:$PATH"

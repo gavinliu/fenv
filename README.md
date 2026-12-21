@@ -23,14 +23,16 @@ Add the initialization command to your shell configuration **after** other tools
 **zsh**
 
 ```zsh
-eval "$(fenv init zsh)"
+fenv_init_script="$(fenv init zsh)" && eval "$fenv_init_script" && unset fenv_init_script
 ```
 
 **Bash**
 
 ```bash
-eval "$(fenv init bash)"
+fenv_init_script="$(fenv init bash)" && eval "$fenv_init_script" && unset fenv_init_script
 ```
+
+Capture the output first: if fenv cannot create its shims, evaluating empty output directly would report success. The commands above leave the existing `PATH` alone on that failure. In a build script, append `|| exit $?` to the whole command to stop before using a different SDK. Do not put `exit` in your interactive shell configuration.
 
 Open a new terminal. `fenv --version` checks the manager only. After pinning an SDK, check both commands as shown below.
 
@@ -46,7 +48,9 @@ brew upgrade gavinliu/tap/fenv
 A terminal opened before the upgrade may still use the previous Homebrew version directory. Open a fresh terminal or run the new entry point once (replace `zsh` with `bash` for Bash):
 
 ```sh
-eval "$("$(brew --prefix)/bin/fenv" init zsh)"
+fenv_brew_prefix="$(brew --prefix)" &&
+  fenv_init_script="$("$fenv_brew_prefix/bin/fenv" init zsh)" &&
+  eval "$fenv_init_script" && unset fenv_init_script fenv_brew_prefix
 ```
 
 When Homebrew's `opt/fenv` link points to this installation, initialization uses that stable path for future upgrades. Otherwise, repeat the step after upgrading.
@@ -84,6 +88,8 @@ fenv install latest --source ohos
 
 The lists read the bundled catalog offline. `--list` shows stable releases and `--list-all` includes prereleases. The output is sorted by version and shows the source in the second column. Piped or redirected output uses tabs between the columns.
 
+A catalog entry records a Git tag, not a guarantee that the SDK can be installed. Some early Flutter releases lack `bin/dart` (including 1.17.5). The terminal marks these releases, and `fenv install` skips them in completion and rejects them before cloning. Piped lists still include them in the same two-column format. For an older SDK already on `PATH`, use `FENV_VERSION=system fenv exec flutter --version`. The bundled 1.20.0 tag has both launchers.
+
 `latest` resolves to the newest stable upstream Flutter version in the local catalog by default. Add `--source ohos` for CPF-Flutter. `fenv local latest` and `fenv global latest` accept the same source option and save the resolved version number.
 
 ### Use Flutter for OpenHarmony
@@ -99,22 +105,39 @@ Upstream and OpenHarmony SDKs can coexist. Use the full tag in `.flutter-version
 
 ## How it works
 
-`fenv init` creates or updates the `flutter` and `dart` shims in `$(fenv root)/shims` and prepends that directory to `PATH`. Each invocation of `flutter` or `dart` resolves the active SDK and runs its executable. Version selection follows this order:
+`fenv init` creates or updates the `flutter` and `dart` shims in `$(fenv root)/shims` and prints shell code. Evaluating that code prepends the shim directory to `PATH`. Each invocation of `flutter` or `dart` resolves the active SDK and runs its executable. Version selection follows this order:
 
 1. `FENV_VERSION`, which can be set with `fenv shell`.
 2. The nearest `.flutter-version` found in the current directory or its parents.
 3. The user default set by `fenv global`.
 4. `system`, which uses the existing command on `PATH`.
 
+Only a missing version file allows fallback. A directory, a broken link or an unreadable file stops selection and reports the path. Symlinks to readable version files are supported.
+
+Version files are plain text. A NUL byte stops selection rather than joining the surrounding text into a different version. A normal uninstall (even with `--force`) also stops if the nearest project file or the global setting contains a NUL: it checks both for warnings even with a shell override. Rewrite the affected file with `fenv local <version>` in its directory or `fenv global <version>`. Pending `--cleanup` does not read these settings.
+
+`fenv prefix system` follows symlinks without running Flutter. It recognizes an SDK by its executable `bin/flutter` and `packages/flutter/pubspec.yaml`, not by its origin. Older SDKs need not have `bin/dart`. If a wrapper or custom layout hides the SDK directory, `prefix` fails rather than guessing an IDE path. With `system` selected, `fenv which flutter` and `fenv exec flutter` still use the command on `PATH`.
+
 `fenv install` delegates to `flutter-build`. It clones the tag recorded in the local catalog, verifies the expected commit, and lets Flutter download the binaries for the host. It moves the SDK into `$(fenv root)/versions` after initialization succeeds.
 
-Only `fenv install` checks whether an existing SDK matches the catalog. It reports a different Git commit separately from an unverifiable source and never replaces the existing SDK. This check does not detect uncommitted edits. You can still select and run a manually unpacked SDK, a symlink or a mirror checkout if both launchers work.
+At installation and reuse, both launchers must be nonempty regular executable files or relative links shipped in the Git checkout that resolve to such files without leaving the SDK. The `bin` directory itself must not be a link. An empty launcher also prevents selecting a managed SDK for execution. For `system`, fenv checks only the requested launcher and does not skip an empty command to run a different one later on `PATH`.
+
+Only `fenv install` checks whether an existing SDK matches the catalog. It reports a different Git commit separately from an unverifiable source and never replaces the existing SDK. This is not a general check for uncommitted edits. You can still select and run a manually unpacked SDK, a symlink or a mirror checkout if both launchers work.
 
 ### Troubleshooting
 
 - **Missing Flutter or Dart:** Check both executables under `$(fenv root)/versions/<version>/bin`. If the SDK is incomplete, inspect its contents and preserve any local work before moving it aside and running `fenv install <version>`.
 - **Invalid selection:** `fenv versions` warns on stderr and lists installed SDKs on stdout without marking an active version. It returns 0 if the listing succeeds. Fix the reported file or environment variable before using `fenv version`, `fenv which` or `fenv exec`: these commands still fail on an invalid selection.
-- **Installation lock:** Wait for an active install or uninstall. For a possibly stale lock, first confirm that neither operation is running, then move only the reported lock directory aside and retry. For permission errors, check write access to the indicated directory.
+- **Uninstall cleanup pending:** Fix the reported permission or I/O error, then run `fenv uninstall --cleanup <version>` (add `--force` in scripts). Reinstalling is allowed: cleanup only removes the detached SDK, not a new installation. A normal uninstall is refused until cleanup succeeds. Never delete other hidden directories by pattern.
+- **Installation lock:** Wait for an active install or uninstall. For permission errors, check write access to the indicated directory.
+
+#### After a forced stop
+
+`SIGKILL` or a power loss can leave a version lock and, during installation, a temporary directory. fenv does not reclaim them automatically.
+
+1. Pause new jobs using the same SDK. Check the original job, its Git and Flutter children, and any waiting installers or uninstallers on all hosts sharing the directory. A missing, hidden or reused PID does not prove the lock is abandoned. If unsure, leave it in place.
+2. Once everything has stopped, recheck the lock. Move **only the confirmed abandoned lock directory** reported in the error to a fresh backup location and retry `fenv install <version>`. Do not move the installed SDK.
+3. The old staging directory does not block a retry. To identify it, match the version, PID and exact path in the original `Staging Flutter` message on stderr. Preserve it if the log is missing or ownership is uncertain. Never remove `.install.*` by pattern.
 
 ## Command reference
 
@@ -146,3 +169,5 @@ tools/update-definitions /tmp/flutter-tags.txt /tmp/flutter-ohos-tags.txt
 ```
 
 Each tab-separated row contains a unique tag, an HTTPS or local `file:///` repository URL and a 40-character lowercase Git commit SHA. Set `FLUTTER_BUILD_DEFINITIONS` to use a directory containing a custom `versions.tsv`. Automatic refreshes only add tags: a missing tag, changed source or commit, or ambiguous tag stops the update for review and leaves the previous catalog intact.
+
+`share/flutter-build/no-dart.tsv` contains only verified upstream rows without `bin/dart`. Match the tag, repository and commit exactly. Check `git ls-tree <commit> -- bin/flutter bin/dart` before adding a row; never infer compatibility from the version number.

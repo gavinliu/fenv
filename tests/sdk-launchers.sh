@@ -62,11 +62,66 @@ mkdir -p source/bin/dart
 printf '#!/bin/sh\necho initialized > "$HOME/marker"\n' > source/bin/flutter
 chmod +x source/bin/flutter
 touch source/bin/dart/placeholder
-git -C source add bin
-git -C source -c user.name=test -c user.email=test@example.invalid commit -qm fixture
-git -C source tag "$version"
-printf '%s\tfile://%s/source\t%s\n' "$version" "$temp" "$(git -C source rev-parse HEAD)" > versions.tsv
-if fenv install "$version" >out 2>err; then echo 'Installed a directory as Dart' >&2; exit 1; fi
-grep -Fq 'checkout does not contain Flutter and Dart executables' err || { cat err >&2; exit 1; }
-[[ ! -e $sdk && ! -e $HOME/marker ]] || exit 1
-printf 'Fresh checkout launcher checks passed\n'
+pin_launchers() {
+  git -C source add -A
+  git -C source -c user.name=test -c user.email=test@example.invalid commit -qm fixture
+  git -C source tag -f "$version" >/dev/null
+  printf '%s\tfile://%s/source\t%s\n' "$version" "$temp" "$(git -C source rev-parse HEAD)" > versions.tsv
+}
+
+reject_checkout() {
+  pin_launchers
+  if fenv install "$version" >out 2>err; then echo 'Accepted an invalid launcher' >&2; exit 1; fi
+  grep -Fq 'checkout does not contain Flutter and Dart executables' err || { cat err >&2; exit 1; }
+  [[ ! -e $sdk && ! -e $HOME/marker && ! -e $FENV_ROOT/versions/.$version.lock ]]
+}
+
+reject_checkout  # searchable directory
+mv source/bin/dart/placeholder source/not-executable
+rmdir source/bin/dart
+cp source/bin/flutter "$FENV_ROOT/versions/outside"
+for target in missing dart ../not-executable "$FENV_ROOT/versions/outside" ../../../outside; do
+  ln -s "$target" source/bin/dart
+  reject_checkout
+  unlink source/bin/dart
+done
+
+# Initialization may change an initially valid entry. Never publish it if
+# a repeat install would then be unable to use it.
+cp source/bin/flutter source/bin/dart
+printf 'unlink bin/dart\n' >> source/bin/flutter
+pin_launchers
+if fenv install "$version" >out 2>err; then echo 'Published a broken SDK' >&2; exit 1; fi
+grep -Fq 'initialization left invalid' err
+[[ ! -e $sdk && $(cat "$HOME/marker") == initialized ]]
+unlink "$HOME/marker"
+unlink source/bin/flutter
+mv source/bin/dart source/bin/original
+
+# A relative launcher may traverse another tracked link, including a
+# directory. Run both shims after the SDK moves out of its staging area.
+mkdir "source/tool files"
+cat > "source/tool files/entry" <<'SDK'
+#!/bin/sh
+if [ "${1:-}" = --version ]; then echo setup >> "$HOME/marker"; else echo managed; fi
+SDK
+chmod +x "source/tool files/entry"
+ln -s '../tool files' source/bin/tools
+ln -s tools/entry source/bin/flutter
+ln -s ./flutter source/bin/dart
+pin_launchers
+fenv install "$version"
+for tool in flutter dart; do
+  [[ $("$FENV_ROOT/shims/$tool") == managed ]]
+done
+echo keep > "$sdk/note"
+[[ $(fenv install "$version") == "Flutter $version is already installed" ]]
+[[ $(cat "$HOME/marker") == setup && $(cat "$sdk/note") == keep ]]
+
+# Another working link is not the one recorded in the SDK.
+unlink "$sdk/bin/dart"
+ln -s original "$sdk/bin/dart"
+if fenv install "$version" >out 2>err; then echo 'Accepted a replaced link' >&2; exit 1; fi
+grep -Fq 'regular SDK executables' err
+[[ $(readlink "$sdk/bin/dart") == original && $(cat "$sdk/note") == keep ]]
+printf 'Fresh and cached launcher checks passed\n'
