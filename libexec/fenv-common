@@ -20,13 +20,32 @@ validate_version() {
     die "invalid Flutter version${2:+ in $2}: $1"
 }
 
-# Choose the first occupied entry, including dangling links. The two Bash
-# tests can both miss an occupied path if a link is atomically replaced by
-# a regular file between them. Confirm all apparent misses with ONE no-follow
-# stat, not one subprocess per directory. BSD and GNU stat print metadata for
-# each occupied argument even when another argument is missing.
-select_version_file() {
+# BSD and GNU stat print metadata for each occupied argument, even if another
+# argument is missing. A newly observed entry must not expose a farther one.
+confirm_missing_version_files() {
   local file dir metadata status=0
+  metadata=$(command stat "$@" 2>/dev/null) || status=$?
+  if [[ -n $metadata ]]; then
+    die "version selection changed during lookup; retry: $1"
+  fi
+  [[ $status == 1 ]] || die "cannot check version file: $1"
+  # A failure may also mean that a parent is not searchable. FENV_ROOT
+  # need not exist yet; test its nearest existing ancestor in that case.
+  for file do
+    dir=${file%/*}
+    while [[ -n $dir && ! -e $dir && ! -L $dir ]]; do
+      dir=${dir%/*}
+    done
+    [[ -d ${dir:-/} && -x ${dir:-/} ]] || die "cannot access version file: $file"
+  done
+}
+
+# Choose the first occupied entry, including dangling links. The two Bash
+# tests can both miss an occupied path if a link is atomically replaced by a
+# regular file between them. Confirm apparent misses with batched no-follow
+# stat. Bound each batch because full paths can grow quadratically in total.
+select_version_file() {
+  local file size bytes=0 LC_ALL=C
   local -a missing=()
   version_source=''
   for file do
@@ -34,23 +53,19 @@ select_version_file() {
       version_source=$file
       break
     fi
-    missing+=("$file")
-  done
-  if [[ ${missing[0]+present} ]]; then
-    metadata=$(command stat "${missing[@]}" 2>/dev/null) || status=$?
-    if [[ -n $metadata ]]; then
-      die "version selection changed during lookup; retry: ${missing[0]}"
+    # Count bytes, allowing room for each argument's terminator and pointer.
+    # 32 KiB leaves headroom for the environment on macOS and Linux.
+    size=$(( ${#file} + 16 ))
+    if (( bytes && bytes + size > 32768 )); then
+      confirm_missing_version_files "${missing[@]}"
+      missing=()
+      bytes=0
     fi
-    [[ $status == 1 ]] || die "cannot check version file: ${missing[0]}"
-    # A failure may also mean that a parent is not searchable. FENV_ROOT
-    # need not exist yet; test its nearest existing ancestor in that case.
-    for file in "${missing[@]}"; do
-      dir=${file%/*}
-      while [[ -n $dir && ! -e $dir && ! -L $dir ]]; do
-        dir=${dir%/*}
-      done
-      [[ -d ${dir:-/} && -x ${dir:-/} ]] || die "cannot access version file: $file"
-    done
+    missing+=("$file")
+    bytes=$(( bytes + size ))
+  done
+  if (( bytes )); then
+    confirm_missing_version_files "${missing[@]}"
   fi
   [[ -n $version_source ]]
 }

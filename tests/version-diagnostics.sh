@@ -170,8 +170,15 @@ grep -Fq "$temp/broken-root/version" "$temp/error"
   mkdir -p "$temp/count-stat" "$temp/project with spaces/a/b/c/d/e/f"
   cat > "$temp/count-stat/stat" <<'WRAP'
 #!/bin/sh
+LC_ALL=C; export LC_ALL
+if [ -n "${CHECK_STAT_BUDGET:-}" ]; then
+  bytes=0
+  for arg do bytes=$((bytes + ${#arg} + 16)); done
+  [ "$bytes" -le 32768 ] || exit 2
+fi
 printf '%s\n' "$#" >> "$STAT_CALLS"
-if [ -n "${ARRIVING_CONFIG:-}" ]; then
+if [ -n "${ARRIVING_CONFIG:-}" ] &&
+   [ "$(wc -l < "$STAT_CALLS")" -eq "${ARRIVAL_BATCH:-1}" ]; then
   mv "$ARRIVING_CONFIG" "$1" || exit 2
 fi
 exec "$REAL_STAT" "$@"
@@ -187,11 +194,31 @@ WRAP
   "$repo/bin/fenv" exec /usr/bin/true
   [[ $(wc -l < "$STAT_CALLS") -eq 1 ]]
   # A closer config appearing during confirmation must not expose the parent.
+  : > "$STAT_CALLS"
   printf '%s\n' "$two" > arriving
   if ARRIVING_CONFIG="$PWD/arriving" "$repo/bin/fenv" exec touch "$temp/ran"; then exit 1; fi 2> "$temp/error"
   [[ ! -e $temp/ran ]]
   grep -Fq "version selection changed during lookup" "$temp/error"
   [[ $("$repo/bin/fenv" version) == "$two (set by $PWD/.flutter-version)" ]]
+
+  # Accumulated path arguments must stay bounded, even if each single path
+  # is short enough on macOS. No need to depend on the host's actual ARG_MAX.
+  cd "$temp/project with spaces"
+  deep=$PWD
+  for (( i=0; i<110; i++ )); do deep=$deep/nested; done
+  mkdir -p "$deep"
+  cd "$deep"
+  : > "$STAT_CALLS"
+  export CHECK_STAT_BUDGET=1
+  [[ $("$repo/bin/fenv" version) == "system (set by $temp/project with spaces/.flutter-version)" ]]
+  calls=$(wc -l < "$STAT_CALLS")
+  [[ $calls -gt 1 && $calls -lt 110 ]]
+  # Confirmation of later batches must also reject a newly occupied entry.
+  : > "$STAT_CALLS"
+  printf '%s\n' "$two" > arriving
+  if ARRIVING_CONFIG="$PWD/arriving" ARRIVAL_BATCH=2 "$repo/bin/fenv" exec touch "$temp/ran"; then exit 1; fi 2> "$temp/error"
+  [[ ! -e $temp/ran && $(wc -l < "$STAT_CALLS") -eq 2 ]]
+  grep -Fq "version selection changed during lookup" "$temp/error"
 )
 
 # If the no-follow lookup itself cannot run, do not treat it as a miss.
