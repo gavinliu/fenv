@@ -163,6 +163,37 @@ ln -s missing "$temp/broken-root"
 if FENV_ROOT="$temp/broken-root" "$repo/bin/fenv" version 2> "$temp/error"; then exit 1; fi
 grep -Fq "$temp/broken-root/version" "$temp/error"
 
+# Normal version discovery must not start a subprocess for every level.
+# Record actual external stat invocations at the public CLI boundary.
+(
+  export REAL_STAT=$(command -v stat) STAT_CALLS="$temp/stat-calls"
+  mkdir -p "$temp/count-stat" "$temp/project with spaces/a/b/c/d/e/f"
+  cat > "$temp/count-stat/stat" <<'WRAP'
+#!/bin/sh
+printf '%s\n' "$#" >> "$STAT_CALLS"
+if [ -n "${ARRIVING_CONFIG:-}" ]; then
+  mv "$ARRIVING_CONFIG" "$1" || exit 2
+fi
+exec "$REAL_STAT" "$@"
+WRAP
+  chmod +x "$temp/count-stat/stat"
+  export PATH="$temp/count-stat:$PATH"
+  cd "$temp/project with spaces"
+  printf 'system\n' > .flutter-version
+  : > "$STAT_CALLS"
+  "$repo/bin/fenv" exec /usr/bin/true
+  [[ ! -s $STAT_CALLS ]]
+  cd a/b/c/d/e/f
+  "$repo/bin/fenv" exec /usr/bin/true
+  [[ $(wc -l < "$STAT_CALLS") -eq 1 ]]
+  # A closer config appearing during confirmation must not expose the parent.
+  printf '%s\n' "$two" > arriving
+  if ARRIVING_CONFIG="$PWD/arriving" "$repo/bin/fenv" exec touch "$temp/ran"; then exit 1; fi 2> "$temp/error"
+  [[ ! -e $temp/ran ]]
+  grep -Fq "version selection changed during lookup" "$temp/error"
+  [[ $("$repo/bin/fenv" version) == "$two (set by $PWD/.flutter-version)" ]]
+)
+
 # If the no-follow lookup itself cannot run, do not treat it as a miss.
 mkdir "$temp/unavailable-stat"
 printf '#!/bin/sh\nexit 126\n' > "$temp/unavailable-stat/stat"

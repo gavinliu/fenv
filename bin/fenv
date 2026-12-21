@@ -108,7 +108,7 @@ HELP
     file=$FENV_ROOT/version
     if [[ $command == local ]]; then file=$PWD/.flutter-version; fi
     if [[ $# == 0 ]]; then
-      version_file_present "$file" || die "no version configured in $file"
+      select_version_file "$file" || die "no version configured in $file"
       read_version "$file"
     elif [[ $1 == --unset ]]; then
       rm -f -- "$file"
