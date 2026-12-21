@@ -38,22 +38,10 @@ fenv_init_script="$(fenv init bash)" && eval "$fenv_init_script" && unset fenv_i
 
 ### 更新 fenv
 
-先刷新 Homebrew Tap，再升级 fenv。
-
 ```sh
 brew update
 brew upgrade gavinliu/tap/fenv
 ```
-
-旧终端可能还指向 Homebrew 的旧版本目录。请打开新终端，或通过新版入口重新初始化一次（Bash 用户将 `zsh` 换成 `bash`）：
-
-```sh
-fenv_brew_prefix="$(brew --prefix)" &&
-  fenv_init_script="$("$fenv_brew_prefix/bin/fenv" init zsh)" &&
-  eval "$fenv_init_script" && unset fenv_init_script fenv_brew_prefix
-```
-
-如果 Homebrew 的 `opt/fenv` 链接指向这份安装，初始化就会使用这个稳定路径，后续可自动跟随升级。否则，升级后需要重新初始化。
 
 ## 使用
 

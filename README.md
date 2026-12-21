@@ -38,22 +38,10 @@ Open a new terminal. `fenv --version` checks the manager only. After pinning an 
 
 ### Update fenv
 
-Refresh the Homebrew tap, then upgrade fenv.
-
 ```sh
 brew update
 brew upgrade gavinliu/tap/fenv
 ```
-
-A terminal opened before the upgrade may still use the previous Homebrew version directory. Open a fresh terminal or run the new entry point once (replace `zsh` with `bash` for Bash):
-
-```sh
-fenv_brew_prefix="$(brew --prefix)" &&
-  fenv_init_script="$("$fenv_brew_prefix/bin/fenv" init zsh)" &&
-  eval "$fenv_init_script" && unset fenv_init_script fenv_brew_prefix
-```
-
-When Homebrew's `opt/fenv` link points to this installation, initialization uses that stable path for future upgrades. Otherwise, repeat the step after upgrading.
 
 ## Usage
 
